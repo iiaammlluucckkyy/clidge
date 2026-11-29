@@ -1,196 +1,89 @@
-# CLIDGE: Smart Student Location Tracking & Campus Attendance Platform
+# CLIDGE: Smart Campus Location Tracking, Red-Zone Safety & Event Platform
 
 [![Vercel Deployment](https://img.shields.io/badge/Vercel-Deployed-emerald?style=flat&logo=vercel)](https://clidge.vercel.app)
 [![React](https://img.shields.io/badge/React-18.3-cyan?style=flat&logo=react)](https://react.dev)
 [![Vite](https://img.shields.io/badge/Vite-6.4-purple?style=flat&logo=vite)](https://vitejs.dev)
-[![Python](https://img.shields.io/badge/Python-3.11-blue?style=flat&logo=python)](https://python.org)
-[![Flask](https://img.shields.io/badge/Flask-3.0-black?style=flat&logo=flask)](https://flask.palletsprojects.com)
-[![Test Suite](https://img.shields.io/badge/Tests-125%20Passed%20(100%25)-brightgreen?style=flat)]()
-[![Privacy](https://img.shields.io/badge/Privacy-Voluntary%20Opt--In-teal?style=flat)]()
+[![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%2B%20Auth-amber?style=flat&logo=firebase)](https://firebase.google.com)
+[![Privacy](https://img.shields.io/badge/Privacy-Consent--First%20GPS-teal?style=flat)]()
 
 > **Live Production Website:** [https://clidge.vercel.app](https://clidge.vercel.app)  
-> **Status:** Production-Grade & Portfolio-Ready | **Architecture:** Multi-Tenant Universal Campus System
+> **Architecture:** Multi-College Isolated Campus Platform with Real-Time Firestore Sync & Server-Side Auth Verification
 
 ---
 
-## 🏛️ Executive Summary
+## Core Capabilities (v2.0)
 
-**CLIDGE** is a full-stack, enterprise-grade campus event tracking and attendance platform built for modern colleges and universities. It replaces legacy manual roll calls and static paper registers with:
-- **Hall-Level GNSS Geofencing:** Real-time perimeter monitoring (±4.2m precision) mapped to academic auditoriums, seminar halls, and laboratories.
-- **Dynamic Expiring QR Attendance:** High-contrast 2D QR codes with countdown expiry, preventing proxy scanning and off-campus distribution.
-- **Voluntary Privacy by Design:** GPS tracking is 100% voluntary, strictly bound to active session hours, and automatically terminated upon session conclusion.
-- **Audit-Compliant Reporting:** Instant one-click CSV export containing server-authoritative UTC timestamps, student roll numbers, and physical boundary verification flags.
-- **Offline-First Resiliency:** Browser IndexedDB queues attendance transactions during campus network drops and synchronizes idempotently upon reconnection without duplicates.
-
----
-
-## 👥 Demo Accounts for Review & Viva Evaluation
-
-To test all roles without needing initial registration, use the pre-configured credentials below:
-
-| Role | Name & Designation | Portal | Login Email | Password |
-|:---|:---|:---|:---|:---|
-| **👩‍🏫 Faculty Coordinator** | Prof. Indrapriyadharshini *(Asst. Prof / CSE)* | **Faculty Portal** | `indrapriyadharshini@clidge.edu.in` | `Teacher@123` |
-| **🏛️ Head of Dept (HOD)** | Dr. G. Kavita, Ph.D. *(Professor & HOD / CSE)* | **Faculty Portal** | `kavita.hod@clidge.edu.in` | `Teacher@123` |
-| **🎓 Student** | Lakshmanaraja Ramaraj *(III Year / B.E. CSE)* | **Student Portal** | `lakshmanaraja@clidge.edu.in` | `Student@123` |
-
-> **Administrative Provisioning Secret:** `CLIDGE-ADMIN-SECURE-2026`  
-> *(Used in the Admin Provisioning modal on the login page to provision new verified faculty coordinator accounts).*
+1. **Consent-First Live Location Sharing:** Students join via 6-character code or QR link and share GPS **only after tapping Start Sharing**. Stopping is always available and clearly logged.
+2. **Strict Multi-College Isolation:** Every college gets a unique 6-character College Code and stores zero pre-seeded events, zones, or red zones. Firestore security rules strictly enforce college-level access isolation.
+3. **Restricted Red Zones (Circle & Polygon):** Faculty can mark zones as **Normal**, **Red Zone (Restricted)**, or a **Campus Boundary** polygon using satellite map tapping up to Zoom 22 (`maxNativeZoom` upscaling + optional Mapbox/MapTiler satellite providers).
+4. **Faculty-Side Breach Detection & Time Windows:** Detects breaches using 2 consecutive accepted fixes OR 20s duration, accounts for GPS accuracy overlap (`possible_breach` vs confirmed `enter`/`exit`), respects timezone-aware **Allowed Time Windows** + configurable grace periods (`still_inside`), and triggers in-app toasts, Web Audio chimes, and Browser Notifications.
+5. **Off-Location & Signal-Lost Monitoring:** Tracks `LIVE` (<30s), `STALE` (30–60s), `OFFLINE` (>60s detected server/faculty-side), `STOPPED`, `GPS OFF`, `IN RED ZONE`, and `OUTSIDE CAMPUS` states, plus `visibilitychange` / `pagehide` warnings.
+6. **High-Scale Campus Map (100+ Students):** `leaflet.markercluster` clustering with in-place marker updates, summary counters, search by name/roll number, filters by status/department/year, full telemetry modal, and Google Maps links.
+7. **End-of-Session Full Reports & Replay:** Generates student location timelines (`09:02–09:40 Library → 09:41–09:55 Canteen RED ZONE`), interactive polyline playback with time slider, alerts log, **Session History** tab, and one-click **PDF** (`jsPDF` + `jspdf-autotable`) & **CSV/Excel** export.
+8. **Server-Side Faculty Key Protection:** Faculty signup keys are verified server-side via `/api/validate-faculty-key` using the `FACULTY_ACCESS_KEY` Vercel environment variable (never exposed in the client JS bundle).
 
 ---
 
-## 🛠️ Technology Architecture
+## Firestore Schema
 
-```
-                    ┌─────────────────────────────────────────┐
-                    │          CLIDGE React 18 SPA            │
-                    │   Vite 6 • Tailwind CSS • Leaflet.js    │
-                    └────────────────────┬────────────────────┘
-                                         │
-                 ┌───────────────────────┴───────────────────────┐
-                 │                                               │
-                 ▼                                               ▼
-┌─────────────────────────────────┐             ┌─────────────────────────────────┐
-│     Cloud Backend Gateway       │             │   Firebase / Firestore Layer    │
-│   Python 3.11 • Flask REST API  │             │   Authentication • ID Tokens    │
-│   Haversine Geofencing Engine   │             │   Cloud Firestore Collections   │
-└────────────────┬────────────────┘             └────────────────┬────────────────┘
-                 │                                               │
-                 └───────────────────────┬───────────────────────┘
-                                         │
-                                         ▼
-                        ┌─────────────────────────────────┐
-                        │      Client IndexedDB Cache     │
-                        │    Offline-First Buffer Store   │
-                        │    Idempotent Deduplication     │
-                        └─────────────────────────────────┘
+```text
+colleges/{collegeCode}
+  ├── code, name, timezone (IANA), createdBy, createdAt
+users/{uid}
+  ├── uid, name, email, role ('teacher'|'student'), collegeCode, registrationNumber, department, year
+zones/{zoneId}
+  ├── name, latitude, longitude, radius, color, collegeCode
+  ├── isRedZone, isCampusBoundary, zoneCategory, zoneType ('circle'|'polygon'), polygonPoints[]
+  └── allowedWindows[{ label, startHour, startMin, endHour, endMin, days }], gracePeriodMinutes
+events/{eventId}
+  ├── title, venue, date, startTime, description, collegeCode, teacherId
+sessions/{sessionCode}
+  ├── sessionCode, title, collegeCode, facultyUid, facultyName, maxAccuracyMeters, active, createdAt, endedAt
+  ├── locations/{studentUid}     (live GPS fix, accuracy, matched zone, status)
+  ├── alerts/{alertId}           (enter/exit/possible_breach/offline/gps_off/stopped/left_campus/still_inside)
+  ├── participants/{studentUid}  (join/leave timestamps, statusChanges, disconnects)
+  ├── history/{studentUid}/points/{pointId} (sparse trail: move >=10m, zone change, or 60s heartbeat)
+  └── report/summary             (pre-computed end-of-session report & timelines)
 ```
 
-| Layer | Technologies | Deployment Target |
-|:---|:---|:---|
-| **Frontend Client** | React 18, Vite 6, Tailwind CSS, Lucide Icons, Leaflet / OpenStreetMap | **Vercel** (`https://clidge.vercel.app`) |
-| **Backend REST API** | Python 3.11, Flask 3.0, Gunicorn, Geodesic Distance Engine | **Render** (`render.yaml`) |
-| **Data & Auth Layer** | Google Cloud Firebase Auth (Email/Password), Cloud Firestore | **Google Cloud Platform** |
-| **Offline Cache** | Browser IndexedDB (`clidge_campus_offline_db_v1`) | Client Local Storage |
+---
+
+## Configuration & Thresholds
+
+All tracking parameters live cleanly in [`src/config/tracking.js`](src/config/tracking.js):
+- Hard GPS reject cap: `150 m` | Faculty-selectable zone decision threshold: `30 / 50 / 100 / 150 m` (default `50 m`)
+- Speed jump jitter filter: `> 50 km/h` rejected | Stationary average window: last `3` fixes within `15 m`
+- History write budget: `>= 10 m` move, zone change, or `60 s` heartbeat
+- Status thresholds: `LIVE < 30 s`, `STALE 30–60 s`, `OFFLINE > 60 s`
+- Red-zone breach confirmation: `2` consecutive fixes OR `20 s`, accuracy overlap ratio `< 50%` → `possible_breach`
+- Default grace period after allowed window ends: `5 min`
+
+### Required Environment Variables (Vercel)
+- `FACULTY_ACCESS_KEY` — Secret key required for creating Faculty accounts (verified server-side in `api/validate-faculty-key.js`).
+- Optional high-res satellite tiles: `VITE_MAPBOX_TOKEN` or `VITE_MAPTILER_KEY` (falls back to Esri World Imagery + Labels).
 
 ---
 
-## 🔄 User Workflows
+## Running Locally & Verification
 
-### Faculty Coordinator Workflow
-```mermaid
-flowchart LR
-    A["Login as Teacher"] --> B["Create Geofenced Event"]
-    B --> C["Project Dynamic QR Code"]
-    C --> D["Monitor Live Radar Map"]
-    D --> E["End Session & Export CSV"]
-```
-1. **Login:** Faculty signs in through the Faculty Portal.
-2. **Publish Event:** Coordinator enters event title, venue, coordinates, geofence radius (e.g. 65m), capacity, and schedule.
-3. **Project QR:** Coordinator displays the rotating, time-bounded 2D QR token on the hall projector.
-4. **Live Radar:** Faculty inspects the Leaflet map showing participating student markers with real-time status (`Inside Venue`, `Outside Bounds`, `Outdated`).
-5. **Report Export:** At session conclusion, clicking "End Event" automatically terminates student tracking and generates a verified attendance CSV file.
-
-### Student Attendee Workflow
-```mermaid
-flowchart LR
-    A["Student Registration"] --> B["Join Campus Event"]
-    B --> C["Consent to Voluntary GPS"]
-    C --> D["Scan Venue QR Token"]
-    D --> E["View Personal Attendance"]
-```
-1. **Access:** Student signs in or registers via `/register`.
-2. **Join Event:** Student browses upcoming events, clicks "Join", and accepts voluntary location sharing.
-3. **Verify Presence:** Student's mobile device checks physical proximity against the hall perimeter.
-4. **Scan QR:** Student scans the projected QR code to record server-authoritative check-in/out timestamps.
-5. **Track Attendance:** Student inspects their digital ID card and cumulative semester attendance record.
-
----
-
-## 💻 Local Quickstart Setup
-
-### Prerequisites
-- **Node.js:** v18.0.0 or higher
-- **Python:** v3.11.x (for backend)
-- **Git**
-
-### 1. Clone the Repository
 ```bash
-git clone https://github.com/iiaammlluucckkyy/clidge.git
-cd clidge
-```
-
-### 2. Frontend Setup
-```bash
-# Install dependencies
 npm install
-
-# Start Vite development server
 npm run dev
 ```
-The frontend is available at `http://localhost:5173`.
 
-### 3. Backend Setup (Optional for Local REST API)
+### Build & Automated Tests
 ```bash
-# Navigate to backend directory
-cd backend
-
-# Install Python requirements
-pip install -r requirements.txt
-
-# Start Flask development server
-python run.py
-```
-The backend REST API runs at `http://localhost:5000/api` (Health check: `http://localhost:5000/api/health`).
-
----
-
-## 🧪 Comprehensive Automated Test Suites
-
-CLIDGE includes **125 automated tests** covering end-to-end functionality, security, geofencing, and authentication:
-
-```bash
-# Run Frontend Authentication & Security Suite (20 tests)
-node testAuth.js
-
-# Run Event Lifecycle & Participation Suite (30 tests)
-node scripts/testEventManagement.js
-
-# Run Full 21-Feature Comprehensive Integration Suite (44 tests)
-node scripts/testFinalComprehensive.js
-
-# Run Backend Pytest Suite (31 tests)
-python -m pytest backend/tests
-
-# Run Production Build Verification
 npm run build
+node testAuth.js
+node scripts/testEventManagement.js
+node scripts/testFinalComprehensive.js
+node scripts/verifyPhase6Personas.js
+node scripts/testMultiCollegeFeatures.js
+node scripts/testNewFeatures.js
 ```
 
-**Total Verification: 125 Passed, 0 Failed (100% Green)**
-
 ---
 
-## 📚 Documentation Directory
+## Credits
 
-Explore dedicated guides in the [`docs/`](docs/) directory:
-- 📖 [**Institutional Onboarding Guide**](docs/ONBOARDING_GUIDE.md): Step-by-step rollout for college administrators.
-- 🔐 [**Administrator Guide**](docs/ADMIN_GUIDE.md): Faculty provisioning, geofence setup, and event lifecycle rules.
-- 🛡️ [**Compliance & Student Privacy Charter**](docs/COMPLIANCE_AND_PRIVACY.md): Data minimization, voluntary GPS, and retention policies.
-- 🚀 [**Deployment Pre-Flight Checklist**](docs/DEPLOYMENT_CHECKLIST.md): Production checklist for Vercel, Render, and Firebase.
-- 📄 [**API Documentation**](docs/CLIDGE_API_DOCUMENTATION.md): Detailed REST endpoint specifications.
-
----
-
-## 🏆 Acknowledgements & Pilot Attribution
-
-CLIDGE was conceptualized, prototyped, and validated within the **Department of Computer Science and Engineering** at **Muthayammal Engineering College (Autonomous)**, Rasipuram, Tamil Nadu, India.
-
-- **Developer & Lead Engineer:** Lakshmanaraja Ramaraj
-- **Project Coordination:** Prof. Indrapriyadharshini *(Assistant Professor / CSE)*
-- **Academic Leadership:** Dr. G. Kavita, Ph.D. *(Professor & Head of Department / CSE)*
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+Conceptualized and built for campus coordination and student safety by **Lakshmanaraja Ramaraj** (Department of CSE, Muthayammal Engineering College).

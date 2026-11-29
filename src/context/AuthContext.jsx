@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   auth,
   db,
@@ -10,6 +10,9 @@ import {
   provisionTeacherAccount as apiProvisionTeacher,
   requestPasswordReset as apiRequestPasswordReset,
   sendVerificationEmail as apiSendVerificationEmail,
+  fetchCollegeDetails,
+  updateCollegeTimezone as apiUpdateCollegeTimezone,
+  getDefaultBrowserTimezone,
   isLiveFirebase
 } from '../services/authService';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -19,8 +22,21 @@ const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(() => getPersistedSession());
+  const [collegeTimezone, setCollegeTimezone] = useState(
+    () => getPersistedSession()?.collegeTimezone || getDefaultBrowserTimezone()
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+
+  const hydrateCollegeTimezone = useCallback(async (user) => {
+    if (!user?.collegeCode) return;
+    const tzFallback = user.collegeTimezone || getDefaultBrowserTimezone();
+    setCollegeTimezone(tzFallback);
+    const details = await fetchCollegeDetails(user.collegeCode);
+    if (details?.timezone) {
+      setCollegeTimezone(details.timezone);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -30,6 +46,7 @@ export const AuthProvider = ({ children }) => {
       const cached = getPersistedSession();
       if (isMounted) {
         setCurrentUser(cached);
+        if (cached) hydrateCollegeTimezone(cached);
         setIsLoading(false);
       }
       return;
@@ -43,13 +60,17 @@ export const AuthProvider = ({ children }) => {
           const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
           if (snap.exists() && isMounted) {
             const data = snap.data();
+            const collegeDetails = data.collegeCode ? await fetchCollegeDetails(data.collegeCode) : null;
+            const resolvedTz = collegeDetails?.timezone || data.collegeTimezone || getDefaultBrowserTimezone();
             const fullProfile = {
               uid: firebaseUser.uid,
               email: firebaseUser.email,
               ...data,
+              collegeTimezone: resolvedTz,
               createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt
             };
             setCurrentUser(fullProfile);
+            setCollegeTimezone(resolvedTz);
             localStorage.setItem('clidge_current_session_v5', JSON.stringify(fullProfile));
           }
         } catch (err) {
@@ -72,13 +93,14 @@ export const AuthProvider = ({ children }) => {
       unsubscribe();
       clearTimeout(fallbackTimer);
     };
-  }, []);
+  }, [hydrateCollegeTimezone]);
 
   const registerAccount = async (formData) => {
     setAuthError(null);
     try {
       const user = await apiRegisterAccount(formData);
       setCurrentUser(user);
+      setCollegeTimezone(user.collegeTimezone || getDefaultBrowserTimezone());
       return user;
     } catch (err) {
       setAuthError(err.message);
@@ -91,6 +113,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const user = await apiRegisterStudent(formData);
       setCurrentUser(user);
+      setCollegeTimezone(user.collegeTimezone || getDefaultBrowserTimezone());
       return user;
     } catch (err) {
       setAuthError(err.message);
@@ -103,6 +126,8 @@ export const AuthProvider = ({ children }) => {
     try {
       const user = await apiLoginUser({ email, password, requiredRole });
       setCurrentUser(user);
+      setCollegeTimezone(user.collegeTimezone || getDefaultBrowserTimezone());
+      hydrateCollegeTimezone(user);
       return user;
     } catch (err) {
       setAuthError(err.message);
@@ -114,6 +139,16 @@ export const AuthProvider = ({ children }) => {
     setAuthError(null);
     await apiLogoutUser();
     setCurrentUser(null);
+  };
+
+  const updateCollegeTimezone = async (timezone) => {
+    if (!currentUser?.collegeCode) return;
+    const tz = await apiUpdateCollegeTimezone(currentUser.collegeCode, timezone, currentUser);
+    setCollegeTimezone(tz);
+    const updated = { ...currentUser, collegeTimezone: tz };
+    setCurrentUser(updated);
+    localStorage.setItem('clidge_current_session_v5', JSON.stringify(updated));
+    return tz;
   };
 
   const provisionTeacher = async (teacherData) => {
@@ -136,6 +171,7 @@ export const AuthProvider = ({ children }) => {
       value={{
         currentUser,
         currentRole,
+        collegeTimezone,
         isAuthenticated,
         isLoading,
         authError,
@@ -144,6 +180,7 @@ export const AuthProvider = ({ children }) => {
         registerStudent,
         login,
         logout,
+        updateCollegeTimezone,
         provisionTeacher,
         requestPasswordReset,
         sendVerificationEmail,

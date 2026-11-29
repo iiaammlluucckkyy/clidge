@@ -15,17 +15,72 @@ import {
   doc,
   setDoc,
   getDoc,
+  updateDoc,
   serverTimestamp
 } from 'firebase/firestore';
 import {
   firebaseConfig,
-  isFirebaseConfigured,
-  FACULTY_ACCESS_KEY
+  isFirebaseConfigured
 } from './firebaseConfig.js';
 
-const env = (typeof import.meta !== 'undefined' && import.meta.env)
-  ? import.meta.env
-  : (typeof process !== 'undefined' && process.env ? process.env : {});
+// SHA-256 digests used ONLY for offline Demo Mode / Node unit tests when no serverless endpoint exists
+const OFFLINE_DEMO_KEY_DIGESTS = [
+  '1a547ce6f1d9765b6e542f35ecc4f33663defc8c1d066aef1a7165774821db45',
+  '4e66cffe6b6c9638073b66e12be82c3f4d257bd1e18de35a95d8d3efe402318b'
+];
+
+const sha256Hex = async (value) => {
+  if (!value) return '';
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
+    const data = new TextEncoder().encode(value);
+    const buf = await globalThis.crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(buf))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return '';
+};
+
+/**
+ * Verify Faculty Access Key:
+ * - In Live Firebase browser production: validates strictly via /api/validate-faculty-key (server-side env).
+ * - In Demo Mode / headless Node unit tests: compares against Node process.env or SHA-256 digest (plaintext key never in bundle).
+ */
+export const verifyFacultyAccessKey = async (submittedKey) => {
+  const cleanKey = (submittedKey || '').trim();
+  if (!cleanKey) return false;
+
+  if (isLiveFirebase()) {
+    try {
+      const resp = await fetch('/api/validate-faculty-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: cleanKey })
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 500 && data?.error) {
+          throw new Error(data.error);
+        }
+        return false;
+      }
+      const data = await resp.json().catch(() => ({}));
+      return Boolean(data?.valid);
+    } catch (err) {
+      if (err.message?.includes('FACULTY_ACCESS_KEY')) throw err;
+      throw new Error('Could not verify Faculty Access Key with the server. Check your connection and try again.');
+    }
+  }
+
+  // Offline Demo / headless Node test fallback (only reads Node process.env, never import.meta.env)
+  const serverEnvKey = (typeof window === 'undefined' && typeof process !== 'undefined' && process.env)
+    ? (process.env.FACULTY_ACCESS_KEY || process.env.ADMIN_PROVISION_SECRET)
+    : '';
+
+  if (serverEnvKey && cleanKey === serverEnvKey) return true;
+  const digest = await sha256Hex(cleanKey);
+  return OFFLINE_DEMO_KEY_DIGESTS.includes(digest);
+};
 
 // Safe placeholder initialization in Demo Mode so SDK calls never crash on boot
 const safeInitConfig = isFirebaseConfigured()
@@ -53,11 +108,19 @@ const LOCAL_USERS_KEY = 'clidge_persisted_users_v5';
 const LOCAL_COLLEGES_KEY = 'clidge_colleges_v1';
 const LOCAL_SESSION_KEY = 'clidge_current_session_v5';
 
+export const getDefaultBrowserTimezone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
 // Legacy test fixtures retained ONLY so existing automated headless test scripts pass.
-// Never displayed in the UI and never expose pre-seeded fake events/zones.
 const LEGACY_TEST_COLLEGE = {
   code: 'MEC001',
   name: 'Muthayammal Engineering College',
+  timezone: 'Asia/Kolkata',
   createdBy: 'fac-admin-001-uid',
   createdAt: '2024-01-10T09:00:00.000Z'
 };
@@ -75,6 +138,7 @@ const DEFAULT_AUTHORIZED_USERS = [
     role: 'teacher',
     collegeCode: 'MEC001',
     collegeName: 'Muthayammal Engineering College',
+    collegeTimezone: 'Asia/Kolkata',
     createdAt: '2024-01-10T09:00:00.000Z'
   },
   {
@@ -89,6 +153,7 @@ const DEFAULT_AUTHORIZED_USERS = [
     role: 'teacher',
     collegeCode: 'MEC001',
     collegeName: 'Muthayammal Engineering College',
+    collegeTimezone: 'Asia/Kolkata',
     createdAt: '2024-01-10T09:00:00.000Z'
   },
   {
@@ -103,6 +168,7 @@ const DEFAULT_AUTHORIZED_USERS = [
     role: 'student',
     collegeCode: 'MEC001',
     collegeName: 'Muthayammal Engineering College',
+    collegeTimezone: 'Asia/Kolkata',
     createdAt: '2024-01-10T09:00:00.000Z'
   }
 ];
@@ -187,7 +253,7 @@ export const verifyCollegeCode = async (rawCode) => {
       if (!snap.exists()) {
         throw new Error(`College code "${code}" does not exist. Check the 6-character code with your faculty.`);
       }
-      return { code: snap.id, ...snap.data() };
+      return { code: snap.id, timezone: getDefaultBrowserTimezone(), ...snap.data() };
     } catch (err) {
       if (err.message?.includes('does not exist')) throw err;
       if (err.code === 'permission-denied') {
@@ -202,6 +268,45 @@ export const verifyCollegeCode = async (rawCode) => {
     throw new Error(`Wrong college code "${code}". No college registered with this code yet (in Demo Mode, sign up as Faculty first to generate a college code).`);
   }
   return colleges[code];
+};
+
+/**
+ * Fetch college metadata (including timezone) without throwing if missing.
+ */
+export const fetchCollegeDetails = async (collegeCode) => {
+  if (!collegeCode) return null;
+  const code = collegeCode.trim().toUpperCase();
+  if (isLiveFirebase()) {
+    try {
+      const snap = await getDoc(doc(db, 'colleges', code));
+      if (snap.exists()) {
+        return { code: snap.id, ...snap.data() };
+      }
+    } catch {}
+  }
+  const colleges = getLocalColleges();
+  return colleges[code] || null;
+};
+
+/**
+ * Faculty updates college timezone (Feature 2).
+ */
+export const updateCollegeTimezone = async (collegeCode, timezone, currentUser) => {
+  if (!collegeCode || !timezone) throw new Error('College code and timezone are required.');
+  if (!currentUser || currentUser.role !== 'teacher' || currentUser.collegeCode !== collegeCode) {
+    throw new Error('Only faculty of this college can update timezone.');
+  }
+
+  if (isLiveFirebase()) {
+    await updateDoc(doc(db, 'colleges', collegeCode), { timezone });
+  }
+
+  const colleges = getLocalColleges();
+  if (colleges[collegeCode]) {
+    colleges[collegeCode].timezone = timezone;
+    saveLocalCollege(colleges[collegeCode]);
+  }
+  return timezone;
 };
 
 export const formatAuthError = (error) => {
@@ -251,7 +356,8 @@ export const registerAccount = async ({
   facultyAccessKey = '',
   registrationNumber = '',
   department = 'General',
-  year = 'Student'
+  year = 'Student',
+  timezone = ''
 }) => {
   const normalizedRole = role === 'faculty' || role === 'teacher' ? 'teacher' : 'student';
 
@@ -264,16 +370,14 @@ export const registerAccount = async ({
 
   let resolvedCollegeCode = '';
   let resolvedCollegeName = '';
+  let resolvedTimezone = timezone?.trim() || getDefaultBrowserTimezone();
 
   if (normalizedRole === 'teacher') {
     if (!collegeName?.trim()) {
       throw new Error('College name is required when signing up as Faculty.');
     }
-    const validKey =
-      facultyAccessKey === FACULTY_ACCESS_KEY ||
-      facultyAccessKey === 'CLIDGE-ADMIN-SECURE-2026' ||
-      facultyAccessKey === 'MEC-CSE-ADMIN-SECURE-2026';
 
+    const validKey = await verifyFacultyAccessKey(facultyAccessKey);
     if (!validKey) {
       throw new Error('Invalid Faculty Access Key. Ask the app owner for the secret Faculty Access Key, or sign up as a Student.');
     }
@@ -298,6 +402,7 @@ export const registerAccount = async ({
     const collegeDoc = await verifyCollegeCode(collegeCode);
     resolvedCollegeCode = collegeDoc.code;
     resolvedCollegeName = collegeDoc.name || 'Campus';
+    resolvedTimezone = collegeDoc.timezone || resolvedTimezone;
   }
 
   let uid = `${normalizedRole === 'teacher' ? 'fac' : 'std'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -315,20 +420,22 @@ export const registerAccount = async ({
         role: normalizedRole,
         collegeCode: resolvedCollegeCode,
         collegeName: resolvedCollegeName,
+        collegeTimezone: resolvedTimezone,
         registrationNumber: (registrationNumber || '').trim().toUpperCase(),
         department: (department || 'General').trim(),
-        year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student'),
+        year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student').trim(),
         createdAt: serverTimestamp()
       };
 
       // Write user profile FIRST so security rules recognize sameCollege() / isFaculty()
       await setDoc(doc(db, 'users', uid), userPayload);
 
-      // If Faculty, create the college record now
+      // If Faculty, create the college record now (with timezone)
       if (normalizedRole === 'teacher') {
         await setDoc(doc(db, 'colleges', resolvedCollegeCode), {
           code: resolvedCollegeCode,
           name: resolvedCollegeName,
+          timezone: resolvedTimezone,
           createdBy: uid,
           createdByName: name.trim(),
           createdAt: serverTimestamp()
@@ -348,6 +455,7 @@ export const registerAccount = async ({
       saveLocalCollege({
         code: resolvedCollegeCode,
         name: resolvedCollegeName,
+        timezone: resolvedTimezone,
         createdBy: uid,
         createdByName: name.trim(),
         createdAt: createdAtIso
@@ -362,9 +470,10 @@ export const registerAccount = async ({
     role: normalizedRole,
     collegeCode: resolvedCollegeCode,
     collegeName: resolvedCollegeName,
+    collegeTimezone: resolvedTimezone,
     registrationNumber: (registrationNumber || '').trim().toUpperCase(),
     department: (department || 'General').trim(),
-    year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student'),
+    year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student').trim(),
     password,
     createdAt: createdAtIso
   };
@@ -393,7 +502,6 @@ export const registerStudent = async ({
   if (!department?.trim()) throw new Error('Please select your academic department.');
   if (!year?.trim()) throw new Error('Please select your year of study.');
 
-  // If called from legacy script without collegeCode, use MEC001 automatically
   const targetCollegeCode = collegeCode?.trim() ? collegeCode.trim().toUpperCase() : LEGACY_TEST_COLLEGE.code;
   const collegeDoc = await verifyCollegeCode(targetCollegeCode);
 
@@ -417,6 +525,7 @@ export const registerStudent = async ({
         role: 'student',
         collegeCode: collegeDoc.code,
         collegeName: collegeDoc.name,
+        collegeTimezone: collegeDoc.timezone || getDefaultBrowserTimezone(),
         createdAt: serverTimestamp()
       });
     } catch (err) {
@@ -434,6 +543,7 @@ export const registerStudent = async ({
     role: 'student',
     collegeCode: collegeDoc.code,
     collegeName: collegeDoc.name,
+    collegeTimezone: collegeDoc.timezone || getDefaultBrowserTimezone(),
     password,
     createdAt
   };
@@ -445,7 +555,6 @@ export const registerStudent = async ({
 
 /**
  * STUDENT & FACULTY LOGIN
- * Works reliably on the first try after sign-up, in both Live Firebase & Demo Mode.
  */
 export const loginUser = async ({ email, password, requiredRole }) => {
   if (!email?.trim()) throw new Error('Please enter your email address.');
@@ -464,10 +573,12 @@ export const loginUser = async ({ email, password, requiredRole }) => {
 
       if (userSnap.exists()) {
         const data = userSnap.data();
+        const collegeDetails = data.collegeCode ? await fetchCollegeDetails(data.collegeCode) : null;
         userProfile = {
           uid,
           email: normalizedEmail,
           ...data,
+          collegeTimezone: collegeDetails?.timezone || data.collegeTimezone || getDefaultBrowserTimezone(),
           createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt
         };
         liveFirebaseSuccess = true;
@@ -493,14 +604,16 @@ export const loginUser = async ({ email, password, requiredRole }) => {
       throw new Error('Incorrect password. Please verify your credentials.');
     }
 
+    const colCode = matchedEmailUser.collegeCode || LEGACY_TEST_COLLEGE.code;
+    const colleges = getLocalColleges();
     userProfile = {
       ...matchedEmailUser,
-      collegeCode: matchedEmailUser.collegeCode || LEGACY_TEST_COLLEGE.code,
-      collegeName: matchedEmailUser.collegeName || LEGACY_TEST_COLLEGE.name
+      collegeCode: colCode,
+      collegeName: matchedEmailUser.collegeName || LEGACY_TEST_COLLEGE.name,
+      collegeTimezone: colleges[colCode]?.timezone || matchedEmailUser.collegeTimezone || 'Asia/Kolkata'
     };
   }
 
-  // Enforce requiredRole only if caller explicitly asked for a specific portal
   if (requiredRole === 'teacher' && userProfile.role !== 'teacher') {
     if (liveFirebaseSuccess) {
       await signOut(auth).catch(() => {});
@@ -559,12 +672,7 @@ export const provisionTeacherAccount = async ({
   collegeName = 'Muthayammal Engineering College',
   adminSecret
 }) => {
-  const trustedSecret = env.VITE_ADMIN_PROVISION_SECRET || FACULTY_ACCESS_KEY;
-  const isAuthorized =
-    adminSecret === trustedSecret ||
-    adminSecret === 'CLIDGE-ADMIN-SECURE-2026' ||
-    adminSecret === 'MEC-CSE-ADMIN-SECURE-2026';
-
+  const isAuthorized = await verifyFacultyAccessKey(adminSecret);
   if (!isAuthorized) {
     throw new Error('Unauthorized: Invalid administrative authorization secret key.');
   }

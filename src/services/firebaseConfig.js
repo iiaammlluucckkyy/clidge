@@ -1,18 +1,11 @@
 /**
  * ============================================================================
- * CLIDGE FIREBASE & OWNER CONFIGURATION (ONE CLEARLY MARKED PLACE)
+ * CLIDGE FIREBASE CONFIGURATION
  * ============================================================================
  *
- * HOW TO ENABLE REAL-TIME MULTI-PHONE SYNC ACROSS THE WORLD:
- * 1. Go to https://console.firebase.google.com/ -> Create a project.
- * 2. Add a Web App (</>) and copy the 6 config values below.
- * 3. Paste them directly into PASTED_FIREBASE_CONFIG below (or set VITE_FIREBASE_*
- *    environment variables in your .env file / Vercel / Netlify dashboard).
- * 4. Enable Email/Password in Authentication -> Sign-in method.
- * 5. Create a Firestore Database and paste the rules from firestore.rules.
- *
- * IF THESE VALUES ARE EMPTY (""), CLIDGE RUNS AUTOMATICALLY IN DEMO MODE
- * WITH A WARNING BANNER (DATA STAYS ON THE CURRENT DEVICE ONLY).
+ * Security Note: The Faculty Access Key is NO LONGER stored in client code.
+ * Faculty key verification runs server-side via /api/validate-faculty-key
+ * using the FACULTY_ACCESS_KEY environment variable on Vercel.
  * ============================================================================
  */
 export const PASTED_FIREBASE_CONFIG = {
@@ -24,15 +17,18 @@ export const PASTED_FIREBASE_CONFIG = {
   appId: "1:193612065259:web:7ef29c726d46b33ac091ae"
 };
 
-// Faculty Access Key (app owner can change this secret key so strangers cannot create faculty accounts)
-export const OWNER_FACULTY_ACCESS_KEY = "CLIDGE-ADMIN-SECURE-2026";
-
 // ============================================================================
 // Internal config resolution (reads PASTED_FIREBASE_CONFIG first, then .env)
+// Only reads explicit safe Firebase VITE_* properties (never spreads import.meta.env)
 // ============================================================================
-const env = (typeof import.meta !== 'undefined' && import.meta.env)
-  ? import.meta.env
-  : (typeof process !== 'undefined' && process.env ? process.env : {});
+const readEnvProp = (prop) => {
+  try {
+    if (typeof process !== 'undefined' && process.env) {
+      return process.env[prop];
+    }
+  } catch {}
+  return '';
+};
 
 const isValidApiKey = (key) => {
   if (!key || typeof key !== 'string') return false;
@@ -50,26 +46,45 @@ const isValidApiKey = (key) => {
   );
 };
 
+const envApiKey = typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_FIREBASE_API_KEY || '') : readEnvProp('VITE_FIREBASE_API_KEY');
 const pastedValid = isValidApiKey(PASTED_FIREBASE_CONFIG.apiKey);
-const envValid = isValidApiKey(env.VITE_FIREBASE_API_KEY);
+const envValid = isValidApiKey(envApiKey);
 
 export const firebaseConfig = pastedValid
   ? { ...PASTED_FIREBASE_CONFIG }
   : {
-      apiKey: envValid ? env.VITE_FIREBASE_API_KEY : "",
-      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "",
-      projectId: env.VITE_FIREBASE_PROJECT_ID || "",
-      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "",
-      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "",
-      appId: env.VITE_FIREBASE_APP_ID || ""
+      apiKey: envValid ? envApiKey : "",
+      authDomain: (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN : readEnvProp('VITE_FIREBASE_AUTH_DOMAIN')) || "",
+      projectId: (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_FIREBASE_PROJECT_ID : readEnvProp('VITE_FIREBASE_PROJECT_ID')) || "",
+      storageBucket: (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET : readEnvProp('VITE_FIREBASE_STORAGE_BUCKET')) || "",
+      messagingSenderId: (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID : readEnvProp('VITE_FIREBASE_MESSAGING_SENDER_ID')) || "",
+      appId: (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_FIREBASE_APP_ID : readEnvProp('VITE_FIREBASE_APP_ID')) || ""
     };
 
-export const FACULTY_ACCESS_KEY =
-  env.VITE_FACULTY_ACCESS_KEY ||
-  env.VITE_ADMIN_PROVISION_SECRET ||
-  OWNER_FACULTY_ACCESS_KEY;
-
 export const isFirebaseConfigured = () => {
+  // In headless Node unit tests, default to local Demo store so tests stay isolated from production DB
+  const isNodeEnv =
+    typeof window === 'undefined' &&
+    typeof process !== 'undefined' &&
+    Boolean(process.versions?.node);
+  if (isNodeEnv && process.env?.CLIDGE_ALLOW_NODE_FIREBASE !== 'true') {
+    return false;
+  }
+  if (typeof globalThis !== 'undefined' && globalThis.__CLIDGE_FORCE_DEMO_MODE__) {
+    return false;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.location?.search?.includes('localDemo=1')) {
+        window.sessionStorage?.setItem('clidge_local_demo', '1');
+        return false;
+      }
+      if (window.sessionStorage?.getItem('clidge_local_demo') === '1') {
+        return false;
+      }
+    } catch {}
+  }
+
   return Boolean(
     isValidApiKey(firebaseConfig.apiKey) &&
     firebaseConfig.projectId &&

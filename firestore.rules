@@ -26,8 +26,12 @@ service cloud.firestore {
       return hasProfile() && userProfile().collegeCode == collegeCode;
     }
 
+    function sessionData(sessionCode) {
+      return get(/databases/$(database)/documents/sessions/$(sessionCode)).data;
+    }
+
     function sessionCollegeCode(sessionCode) {
-      return get(/databases/$(database)/documents/sessions/$(sessionCode)).data.collegeCode;
+      return sessionData(sessionCode).collegeCode;
     }
 
     // ===============================================================
@@ -65,7 +69,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 3. ZONES (Campus buildings tapped on Satellite map): Scoped strictly per college
+    // 3. ZONES (Normal, Red Zones, Campus Boundary): Scoped strictly per college
     // ===============================================================
     match /zones/{zoneId} {
       allow read: if sameCollege(resource.data.collegeCode);
@@ -97,7 +101,9 @@ service cloud.firestore {
     // 5. LOCATION SESSIONS & REAL-TIME STUDENT LOCATIONS: Scoped strictly per college
     // ===============================================================
     match /sessions/{sessionCode} {
-      allow read: if sameCollege(resource.data.collegeCode);
+      // Allow single-doc lookup by signed-in users so code availability checks and student joining work
+      allow get: if isSignedIn();
+      allow list: if hasProfile() && sameCollege(resource.data.collegeCode);
 
       allow create: if isFaculty()
                     && sameCollege(request.resource.data.collegeCode)
@@ -117,10 +123,45 @@ service cloud.firestore {
                               && sameCollege(sessionCollegeCode(sessionCode))
                               && request.resource.data.studentUid == request.auth.uid
                               && request.resource.data.collegeCode == userProfile().collegeCode
-                              && get(/databases/$(database)/documents/sessions/$(sessionCode)).data.active == true;
+                              && sessionData(sessionCode).active == true;
 
-        // Students can mark/remove their own location entry
         allow delete: if isOwner(studentUid) && sameCollege(sessionCollegeCode(sessionCode));
+      }
+
+      // Alerts (red-zone breaches, offline, stopped, gps_off, left_campus)
+      match /alerts/{alertId} {
+        allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+        allow create: if isSignedIn()
+                      && sameCollege(sessionCollegeCode(sessionCode))
+                      && (isFaculty() || request.resource.data.studentUid == request.auth.uid);
+        allow update: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+        allow delete: if false;
+      }
+
+      // Participant join/leave/status lifecycle
+      match /participants/{studentUid} {
+        allow read: if (isFaculty() || isOwner(studentUid))
+                    && sameCollege(sessionCollegeCode(sessionCode));
+        allow create, update: if (isOwner(studentUid) || isFaculty())
+                              && sameCollege(sessionCollegeCode(sessionCode));
+        allow delete: if false;
+      }
+
+      // Location history points (only owning student can append, only same-college faculty can read)
+      match /history/{studentUid} {
+        allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+        match /points/{pointId} {
+          allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+          allow create: if isOwner(studentUid)
+                        && sameCollege(sessionCollegeCode(sessionCode))
+                        && sessionData(sessionCode).active == true;
+          allow update, delete: if false;
+        }
+      }
+
+      // End-of-session summary report (sessions/{code}/report/summary)
+      match /report/{docId} {
+        allow read, write: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
       }
     }
 

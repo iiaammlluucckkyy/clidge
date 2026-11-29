@@ -4,6 +4,7 @@ import {
   Compass,
   CalendarCheck2,
   MapPin,
+  History,
   PlusCircle,
   Trash2,
   Clock,
@@ -16,6 +17,7 @@ import { useLocation } from '../context/LocationContext';
 import WelcomeBanner from '../components/dashboard/WelcomeBanner';
 import TeacherLiveMap from '../components/monitoring/TeacherLiveMap';
 import FacultyZonesManager from '../components/monitoring/FacultyZonesManager';
+import SessionHistoryTab from '../components/monitoring/SessionHistoryTab';
 import Button from '../components/common/Button';
 
 export const TeacherDashboard = () => {
@@ -25,9 +27,15 @@ export const TeacherDashboard = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawTab = searchParams.get('tab');
-  const activeTab = rawTab === 'events' ? 'events' : rawTab === 'zones' ? 'zones' : 'tracking';
+  const activeTab =
+    rawTab === 'events'
+      ? 'events'
+      : rawTab === 'zones'
+      ? 'zones'
+      : rawTab === 'history'
+      ? 'history'
+      : 'tracking';
 
-  // Faculty Event Creation Form State (Title, Place, Date & Time, Description)
   const [eventForm, setEventForm] = useState({
     title: '',
     venue: '',
@@ -96,15 +104,16 @@ export const TeacherDashboard = () => {
   const TABS = [
     { id: 'tracking', label: 'Live Map', icon: Compass },
     { id: 'events', label: 'Events', icon: CalendarCheck2, count: events.length },
-    { id: 'zones', label: 'Zones', icon: MapPin, count: collegeZones.length }
+    { id: 'zones', label: 'Zones', icon: MapPin, count: collegeZones.length },
+    { id: 'history', label: 'Session History', icon: History }
   ];
 
   return (
     <div className="space-y-6">
       <WelcomeBanner user={currentUser} role="teacher" />
 
-      {/* Three Clean Faculty Tabs: Live Map | Events | Zones */}
-      <div className="bg-white dark:bg-navy-900 p-1.5 rounded-2xl border border-slate-200/80 dark:border-navy-800 shadow-sm inline-flex items-center gap-1 overflow-x-auto">
+      {/* Four Clean Faculty Tabs: Live Map | Events | Zones | Session History */}
+      <div className="bg-white dark:bg-navy-900 p-1.5 rounded-2xl border border-slate-200/80 dark:border-navy-800 shadow-sm inline-flex items-center gap-1 overflow-x-auto max-w-full">
         {TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -136,7 +145,6 @@ export const TeacherDashboard = () => {
       {/* SCREEN 2: COLLEGE EVENTS (CREATE, LIST, DELETE) */}
       {activeTab === 'events' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Create Event Form */}
           <form
             onSubmit={handleCreateEvent}
             className="lg:col-span-5 bg-white dark:bg-navy-900 rounded-3xl p-5 sm:p-6 border border-slate-200/80 dark:border-navy-800 shadow-card space-y-4 text-xs"
@@ -254,7 +262,6 @@ export const TeacherDashboard = () => {
             </Button>
           </form>
 
-          {/* Right: College Events List */}
           <div className="lg:col-span-7 space-y-4">
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-navy-950 dark:text-white">
               Posted Events ({events.length})
@@ -269,7 +276,7 @@ export const TeacherDashboard = () => {
                 <CalendarCheck2 className="w-10 h-10 text-slate-400 mx-auto" />
                 <p className="text-sm font-bold text-navy-950 dark:text-white">No events yet</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Use the form on the left to post your college's first event.
+                  Use the form on the left to post your college&apos;s first event.
                 </p>
               </div>
             ) : (
@@ -310,8 +317,11 @@ export const TeacherDashboard = () => {
         </div>
       )}
 
-      {/* SCREEN 3: CAMPUS ZONES BUILDER */}
+      {/* SCREEN 3: CAMPUS ZONES, RED ZONES & BOUNDARY BUILDER */}
       {activeTab === 'zones' && <FacultyZonesManager />}
+
+      {/* SCREEN 4: PAST SESSION HISTORY & REPORTS */}
+      {activeTab === 'history' && <SessionHistoryTab />}
     </div>
   );
 };

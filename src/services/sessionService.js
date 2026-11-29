@@ -10,6 +10,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocs,
   updateDoc,
   query,
   where,
@@ -17,6 +18,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { db, isLiveFirebase } from './authService.js';
+import { TRACKING } from '../config/tracking.js';
 
 const LOCAL_SESSIONS_KEY = 'clidge_location_sessions_v1';
 const LOCAL_SESSION_LOCATIONS_KEY = 'clidge_session_locations_v1';
@@ -75,7 +77,11 @@ const writeLocalLocations = (map) => {
 /**
  * Faculty starts a new live location session for their college.
  */
-export const startLocationSession = async ({ facultyUser, title = 'Live Campus Location Session' }) => {
+export const startLocationSession = async ({
+  facultyUser,
+  title = 'Live Campus Location Session',
+  maxAccuracyMeters = TRACKING.DEFAULT_SESSION_ACCURACY
+}) => {
   if (!facultyUser || facultyUser.role !== 'teacher') {
     throw new Error('Only verified faculty accounts can start location sessions.');
   }
@@ -87,7 +93,6 @@ export const startLocationSession = async ({ facultyUser, title = 'Live Campus L
   const sessions = readLocalSessions();
 
   if (isLiveFirebase()) {
-    // Ensure unique session code in Firestore
     for (let attempt = 0; attempt < 5; attempt++) {
       const existingSnap = await getDoc(doc(db, 'sessions', sessionCode));
       if (!existingSnap.exists()) break;
@@ -106,6 +111,7 @@ export const startLocationSession = async ({ facultyUser, title = 'Live Campus L
     collegeName: facultyUser.collegeName || 'Campus',
     facultyUid: facultyUser.uid,
     facultyName: facultyUser.name,
+    maxAccuracyMeters: Number(maxAccuracyMeters) || TRACKING.DEFAULT_SESSION_ACCURACY,
     active: true,
     createdAt: new Date().toISOString()
   };
@@ -122,6 +128,28 @@ export const startLocationSession = async ({ facultyUser, title = 'Live Campus L
   postBroadcast('SESSIONS_UPDATED', { sessionCode, collegeCode: facultyUser.collegeCode });
 
   return sessionRecord;
+};
+
+/**
+ * Faculty updates session settings (e.g. maxAccuracyMeters threshold) live.
+ */
+export const updateSessionSettings = async (sessionCode, updates, facultyUser) => {
+  if (!sessionCode || !facultyUser || facultyUser.role !== 'teacher') {
+    throw new Error('Only faculty can update session settings.');
+  }
+  const cleanCode = sessionCode.trim().toUpperCase();
+
+  if (isLiveFirebase()) {
+    await updateDoc(doc(db, 'sessions', cleanCode), updates);
+  }
+
+  const sessions = readLocalSessions();
+  if (sessions[cleanCode]) {
+    sessions[cleanCode] = { ...sessions[cleanCode], ...updates };
+    writeLocalSessions(sessions);
+    postBroadcast('SESSIONS_UPDATED', { sessionCode: cleanCode, collegeCode: facultyUser.collegeCode });
+  }
+  return sessions[cleanCode] || updates;
 };
 
 /**
@@ -152,6 +180,37 @@ export const endLocationSession = async ({ sessionCode, facultyUser }) => {
   }
   postBroadcast('SESSIONS_UPDATED', { sessionCode: cleanCode, collegeCode: facultyUser.collegeCode });
   return true;
+};
+
+/**
+ * Fetch ALL sessions (ended + active) for a college for the Session History tab.
+ */
+export const fetchCollegeSessionHistory = async (collegeCode) => {
+  if (!collegeCode) return [];
+
+  if (isLiveFirebase()) {
+    try {
+      const q = query(collection(db, 'sessions'), where('collegeCode', '==', collegeCode));
+      const snap = await getDocs(q);
+      const list = snap.docs.map(d => {
+        const data = d.data();
+        return {
+          ...data,
+          sessionCode: d.id,
+          createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt,
+          endedAt: data.endedAt?.toDate ? data.endedAt.toDate().toISOString() : data.endedAt
+        };
+      });
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      return list;
+    } catch (err) {
+      console.warn('fetchCollegeSessionHistory error:', err.message);
+    }
+  }
+
+  return Object.values(readLocalSessions())
+    .filter(s => s.collegeCode === collegeCode)
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 };
 
 /**
@@ -266,7 +325,7 @@ export const subscribeCollegeSessions = (collegeCode, callback) => {
 };
 
 /**
- * Subscribe to one specific session document (for students to detect "End session" immediately).
+ * Subscribe to one specific session document (for students to detect "End session" & settings updates).
  */
 export const subscribeSingleSession = (sessionCode, callback) => {
   if (!sessionCode) return () => {};
@@ -330,13 +389,20 @@ export const publishStudentSessionLocation = async (sessionCode, studentUser, lo
     name: studentUser.name || 'Student',
     email: studentUser.email || '',
     regNumber: studentUser.registrationNumber || studentUser.regNumber || '',
+    department: studentUser.department || 'General',
+    year: studentUser.year || 'Student',
     collegeCode: studentUser.collegeCode || 'DEFAULT',
     latitude: Number(locPayload.latitude),
     longitude: Number(locPayload.longitude),
     accuracy: Math.round(Number(locPayload.accuracy) || 0),
+    lowAccuracyForZones: Boolean(locPayload.lowAccuracyForZones),
     placeName: locPayload.placeName || 'Locating...',
     zoneName: locPayload.zoneName || null,
+    zoneId: locPayload.zoneId || null,
     isInsideZone: Boolean(locPayload.isInsideZone),
+    isRedZone: Boolean(locPayload.isRedZone),
+    status: locPayload.status || 'sharing',
+    joinedAt: locPayload.joinedAt || nowIso,
     isSharing: true,
     updatedAt: nowIso
   };
@@ -345,12 +411,13 @@ export const publishStudentSessionLocation = async (sessionCode, studentUser, lo
     await setDoc(doc(db, 'sessions', cleanCode, 'locations', studentUser.uid), {
       ...record,
       updatedAtServer: serverTimestamp()
-    });
+    }, { merge: true });
   }
 
   const allLocs = readLocalLocations();
   if (!allLocs[cleanCode]) allLocs[cleanCode] = {};
-  allLocs[cleanCode][studentUser.uid] = record;
+  const prevJoined = allLocs[cleanCode][studentUser.uid]?.joinedAt;
+  allLocs[cleanCode][studentUser.uid] = { ...record, joinedAt: prevJoined || record.joinedAt };
   writeLocalLocations(allLocs);
   postBroadcast('LOCATIONS_UPDATED', { sessionCode: cleanCode });
 
@@ -358,7 +425,48 @@ export const publishStudentSessionLocation = async (sessionCode, studentUser, lo
 };
 
 /**
- * Student stops sharing location in a session (preserves last place or marks stopped).
+ * Update a student's status flag on their live location doc (gps_off, app_backgrounded, stopped, sharing).
+ */
+export const updateStudentLocationStatus = async (sessionCode, studentUser, status) => {
+  if (!sessionCode || !studentUser?.uid) return;
+  const cleanCode = sessionCode.trim().toUpperCase();
+  const nowIso = new Date().toISOString();
+
+  const patch = {
+    studentUid: studentUser.uid,
+    name: studentUser.name || 'Student',
+    regNumber: studentUser.registrationNumber || studentUser.regNumber || '',
+    department: studentUser.department || 'General',
+    year: studentUser.year || 'Student',
+    collegeCode: studentUser.collegeCode || 'DEFAULT',
+    status,
+    isSharing: status === 'sharing' || status === 'app_backgrounded',
+    updatedAt: nowIso
+  };
+
+  if (isLiveFirebase()) {
+    try {
+      await setDoc(
+        doc(db, 'sessions', cleanCode, 'locations', studentUser.uid),
+        { ...patch, statusChangedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch {}
+  }
+
+  const allLocs = readLocalLocations();
+  if (allLocs[cleanCode]?.[studentUser.uid]) {
+    allLocs[cleanCode][studentUser.uid] = {
+      ...allLocs[cleanCode][studentUser.uid],
+      ...patch
+    };
+    writeLocalLocations(allLocs);
+    postBroadcast('LOCATIONS_UPDATED', { sessionCode: cleanCode });
+  }
+};
+
+/**
+ * Student stops sharing location in a session (preserves last place and marks stopped).
  */
 export const stopStudentSessionLocation = async (sessionCode, studentUser) => {
   if (!sessionCode || !studentUser?.uid) return;
@@ -372,6 +480,7 @@ export const stopStudentSessionLocation = async (sessionCode, studentUser) => {
         {
           studentUid: studentUser.uid,
           collegeCode: studentUser.collegeCode || 'DEFAULT',
+          status: 'stopped',
           isSharing: false,
           stoppedAt: nowIso,
           updatedAtServer: serverTimestamp()
@@ -387,6 +496,7 @@ export const stopStudentSessionLocation = async (sessionCode, studentUser) => {
   if (allLocs[cleanCode]?.[studentUser.uid]) {
     allLocs[cleanCode][studentUser.uid] = {
       ...allLocs[cleanCode][studentUser.uid],
+      status: 'stopped',
       isSharing: false,
       stoppedAt: nowIso
     };

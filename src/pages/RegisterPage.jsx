@@ -14,12 +14,29 @@ import {
   Eye,
   EyeOff,
   Sun,
-  Moon
+  Moon,
+  BookOpen,
+  Calendar,
+  Globe
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { getDefaultBrowserTimezone } from '../services/authService';
 import DemoModeBanner from '../components/common/DemoModeBanner';
 import Button from '../components/common/Button';
+
+const COMMON_TIMEZONES = [
+  'Asia/Kolkata',
+  'UTC',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Europe/London',
+  'Europe/Berlin',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Sydney'
+];
 
 export const RegisterPage = () => {
   const { registerAccount } = useAuth();
@@ -30,6 +47,7 @@ export const RegisterPage = () => {
   const searchParams = new URLSearchParams(location.search);
   const initialRole = searchParams.get('role') === 'teacher' ? 'teacher' : 'student';
   const sessionParam = searchParams.get('session');
+  const detectedTz = getDefaultBrowserTimezone();
 
   const [role, setRole] = useState(initialRole);
   const [formData, setFormData] = useState({
@@ -41,12 +59,18 @@ export const RegisterPage = () => {
     collegeCode: '',
     facultyAccessKey: '',
     registrationNumber: '',
-    department: ''
+    department: '',
+    year: '',
+    timezone: detectedTz
   });
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  const timezoneChoices = COMMON_TIMEZONES.includes(detectedTz)
+    ? COMMON_TIMEZONES
+    : [detectedTz, ...COMMON_TIMEZONES];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -92,7 +116,9 @@ export const RegisterPage = () => {
         collegeCode: formData.collegeCode,
         facultyAccessKey: formData.facultyAccessKey,
         registrationNumber: formData.registrationNumber,
-        department: formData.department || 'General'
+        department: formData.department || 'General',
+        year: formData.year || 'Student',
+        timezone: formData.timezone || detectedTz
       });
 
       const sessionSuffix = sessionParam ? `?session=${encodeURIComponent(sessionParam)}` : '';
@@ -272,56 +298,130 @@ export const RegisterPage = () => {
                   </p>
                 </div>
 
-                <div>
-                  <label className="block font-bold text-amber-900 dark:text-amber-300 uppercase mb-1 text-[11px]">
-                    Faculty Access Key *
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-amber-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="password"
-                      required
-                      placeholder="Enter owner's secret Faculty Access Key"
-                      value={formData.facultyAccessKey}
-                      onChange={(e) => setFormData({ ...formData, facultyAccessKey: e.target.value })}
-                      className="w-full bg-white dark:bg-navy-950 border border-amber-300 dark:border-amber-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-amber-900 dark:text-amber-300 uppercase mb-1 text-[11px]">
+                      Faculty Access Key *
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-amber-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="password"
+                        required
+                        placeholder="Verified server-side"
+                        value={formData.facultyAccessKey}
+                        onChange={(e) => setFormData({ ...formData, facultyAccessKey: e.target.value })}
+                        className="w-full bg-white dark:bg-navy-950 border border-amber-300 dark:border-amber-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-navy-900 dark:text-emerald-200 uppercase mb-1 text-[11px]">
+                      Campus Timezone
+                    </label>
+                    <div className="relative">
+                      <Globe className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <select
+                        value={formData.timezone}
+                        onChange={(e) => setFormData({ ...formData, timezone: e.target.value })}
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                      >
+                        {timezoneChoices.map(tz => (
+                          <option key={tz} value={tz}>{tz}</option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-cyan-50/50 dark:bg-cyan-950/30 border border-cyan-200/80 dark:border-cyan-800/80">
-                <div>
-                  <label className="block font-bold text-navy-900 dark:text-cyan-200 uppercase mb-1 text-[11px]">
-                    6-Character College Code *
-                  </label>
-                  <div className="relative">
-                    <Building2 className="w-4 h-4 text-cyan-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      maxLength={8}
-                      placeholder="e.g. X7K9P2"
-                      value={formData.collegeCode}
-                      onChange={(e) => setFormData({ ...formData, collegeCode: e.target.value.toUpperCase() })}
-                      className="w-full bg-white dark:bg-navy-950 border border-cyan-300 dark:border-cyan-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase tracking-wider"
-                    />
+              <div className="space-y-3.5 p-3.5 rounded-2xl bg-cyan-50/50 dark:bg-cyan-950/30 border border-cyan-200/80 dark:border-cyan-800/80">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-navy-900 dark:text-cyan-200 uppercase mb-1 text-[11px]">
+                      6-Character College Code *
+                    </label>
+                    <div className="relative">
+                      <Building2 className="w-4 h-4 text-cyan-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        required
+                        maxLength={8}
+                        placeholder="e.g. X7K9P2"
+                        value={formData.collegeCode}
+                        onChange={(e) => setFormData({ ...formData, collegeCode: e.target.value.toUpperCase() })}
+                        className="w-full bg-white dark:bg-navy-950 border border-cyan-300 dark:border-cyan-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase tracking-wider"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                      Roll / Reg Number
+                    </label>
+                    <div className="relative">
+                      <Hash className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="e.g. 26CS100"
+                        value={formData.registrationNumber}
+                        onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value })}
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
-                    Roll / Reg Number
-                  </label>
-                  <div className="relative">
-                    <Hash className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="Optional (e.g. 731622CSR045)"
-                      value={formData.registrationNumber}
-                      onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value })}
-                      className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                      Department
+                    </label>
+                    <div className="relative">
+                      <BookOpen className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        list="clidge-dept-list"
+                        placeholder="e.g. CSE / ECE / IT"
+                        value={formData.department}
+                        onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                      />
+                      <datalist id="clidge-dept-list">
+                        <option value="CSE" />
+                        <option value="ECE" />
+                        <option value="EEE" />
+                        <option value="IT" />
+                        <option value="MECH" />
+                        <option value="CIVIL" />
+                        <option value="AI & DS" />
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                      Year of Study
+                    </label>
+                    <div className="relative">
+                      <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        list="clidge-year-list"
+                        placeholder="e.g. III Year"
+                        value={formData.year}
+                        onChange={(e) => setFormData({ ...formData, year: e.target.value })}
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                      />
+                      <datalist id="clidge-year-list">
+                        <option value="I Year" />
+                        <option value="II Year" />
+                        <option value="III Year" />
+                        <option value="IV Year" />
+                        <option value="PG / M.E." />
+                      </datalist>
+                    </div>
                   </div>
                 </div>
               </div>

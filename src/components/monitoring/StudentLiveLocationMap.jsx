@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, Marker, Popup, Circle, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Popup, Circle, Polygon, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
@@ -11,15 +11,17 @@ import {
   Clock,
   MapPin,
   Radio,
-  CheckCircle2,
   Camera,
   X,
   WifiOff,
-  Loader2
+  Loader2,
+  ShieldCheck,
+  AlertTriangle
 } from 'lucide-react';
 import { useLocation as useRouterLocation } from 'react-router-dom';
 import { useLocation } from '../../context/LocationContext';
 import { useAuth } from '../../context/AuthContext';
+import { TRACKING } from '../../config/tracking';
 import { WorldTileLayers, MapStyleSwitcher } from '../map/WorldMapLayerSwitcher';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
@@ -40,19 +42,24 @@ const MapFollower = ({ center, zoom }) => {
   return null;
 };
 
-const createZoneMarkerIcon = (zone) =>
-  L.divIcon({
+const createZoneMarkerIcon = (zone) => {
+  const isRed = Boolean(zone.isRedZone);
+  const isBoundary = Boolean(zone.isCampusBoundary || zone.zoneCategory === 'campus_boundary');
+  const color = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : (zone.color || '#38bdf8');
+  const icon = isRed ? '⛔' : isBoundary ? '🛡️' : '📍';
+  return L.divIcon({
     className: 'custom-college-zone',
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
-        <div style="background:#0f172a;color:${zone.color || '#38bdf8'};border:1.5px solid ${zone.color || '#38bdf8'};padding:2px 7px;border-radius:8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.45);">
-          📍 ${zone.name}
+        <div style="background:${isRed ? '#881337' : '#0f172a'};color:#fff;border:1.5px solid ${color};padding:2px 7px;border-radius:8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.45);">
+          ${icon} ${zone.name}
         </div>
-        <div style="width:8px;height:8px;background:${zone.color || '#38bdf8'};border:1.5px solid white;border-radius:50%;margin-top:2px;"></div>
+        <div style="width:8px;height:8px;background:${color};border:1.5px solid white;border-radius:50%;margin-top:2px;"></div>
       </div>
     `,
     iconSize: [0, 0]
   });
+};
 
 const createMyLocationIcon = (name, isSharing, waiting) => {
   const color = !isSharing ? '#64748b' : waiting ? '#f59e0b' : '#10b981';
@@ -76,7 +83,6 @@ const createMyLocationIcon = (name, isSharing, waiting) => {
   });
 };
 
-// Extract 6-char session code whether scanned from full URL or typed raw
 const extractSessionCode = (raw) => {
   if (!raw) return '';
   const trimmed = raw.trim();
@@ -106,6 +112,10 @@ export const StudentLiveLocationMap = () => {
     lastUpdatedAt,
     waitingForBetterFix,
     lowAccuracyValue,
+    lowAccuracyForZones,
+    poorAccuracyHint,
+    backgroundWarning,
+    setBackgroundWarning,
     gpsError,
     isOnline,
     collegeZones,
@@ -122,8 +132,7 @@ export const StudentLiveLocationMap = () => {
 
   const html5QrRef = useRef(null);
 
-  // Check ?session=CODE in URL on load (from scanning Faculty's QR link!)
-  // IMPORTANT: Validates and populates the session ONLY — never starts sharing automatically!
+  // Populate ?session=CODE without starting sharing automatically (Consent-First)
   useEffect(() => {
     const params = new URLSearchParams(routerLocation.search);
     const urlSession = params.get('session');
@@ -136,7 +145,6 @@ export const StudentLiveLocationMap = () => {
     }
   }, [routerLocation.search, joinSessionCode, setSessionError]);
 
-  // Manage real camera QR scanner lifecycle
   useEffect(() => {
     if (!scannerOpen) {
       if (html5QrRef.current) {
@@ -170,7 +178,7 @@ export const StudentLiveLocationMap = () => {
           },
           () => {}
         );
-      } catch (err) {
+      } catch {
         setScannerError(
           'Could not access phone camera. You can still type the 6-character Session Code manually or scan the QR with your phone camera app.'
         );
@@ -209,7 +217,6 @@ export const StudentLiveLocationMap = () => {
     startSharing(code);
   };
 
-  // Determine map center: Live GPS > Preview GPS > First college zone > World view
   const activePoint = coordinates || previewCoordinates;
   const mapCenter = activePoint
     ? [activePoint.lat, activePoint.lng]
@@ -227,6 +234,33 @@ export const StudentLiveLocationMap = () => {
         </div>
       )}
 
+      {/* App backgrounded / screen sleep warning (Feature 3) */}
+      {backgroundWarning && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-100 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>Keep this page open</strong> while sharing — switching apps or locking your screen pauses GPS updates and notifies faculty.
+            </span>
+          </div>
+          <button type="button" onClick={() => setBackgroundWarning(false)} className="font-bold text-amber-700">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Privacy & Consent Notice (Security Requirement) */}
+      <div className="p-4 rounded-2xl bg-cyan-50/60 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800 text-xs text-navy-900 dark:text-slate-200 flex items-start gap-2.5">
+        <ShieldCheck className="w-4 h-4 text-cyan-600 shrink-0 mt-0.5" />
+        <div className="space-y-0.5">
+          <p className="font-bold text-navy-950 dark:text-white">Consent-First Privacy Notice</p>
+          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            Your GPS coordinates, accuracy, and matched zone are shared with your college faculty{' '}
+            <strong>only after you tap Start sharing</strong>. Visits to restricted Red Zones, leaving campus boundaries, and tapping Stop sharing are logged and reported to the active session&apos;s faculty. You can stop sharing at any time.
+          </p>
+        </div>
+      </div>
+
       {/* Step 1: Enter Session Code or Scan QR + Start/Stop Sharing Controls */}
       <div className="bg-white dark:bg-navy-900 rounded-3xl p-5 sm:p-6 border border-slate-200/80 dark:border-navy-800 shadow-card space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-navy-800">
@@ -235,7 +269,7 @@ export const StudentLiveLocationMap = () => {
               <Navigation className="w-5 h-5 text-cyan-600" /> My Location Sharing
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Enter your faculty's session code (or scan their QR), then tap <strong>Start sharing</strong>.
+              Enter your faculty&apos;s session code (or scan their QR), then tap <strong>Start sharing</strong>.
             </p>
           </div>
 
@@ -261,7 +295,6 @@ export const StudentLiveLocationMap = () => {
           </span>
         </div>
 
-        {/* Session Code Form */}
         <form onSubmit={handleConnectCode} className="flex flex-col sm:flex-row gap-2.5">
           <div className="flex-1 relative">
             <QrCode className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -275,33 +308,21 @@ export const StudentLiveLocationMap = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              type="submit"
-              variant="outline"
-              size="md"
-              disabled={connectingSession}
-            >
+            <Button type="submit" variant="outline" size="md" disabled={connectingSession}>
               {connectingSession ? 'Checking...' : 'Load Session'}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              icon={Camera}
-              onClick={() => setScannerOpen(true)}
-            >
+            <Button type="button" variant="outline" size="md" icon={Camera} onClick={() => setScannerOpen(true)}>
               Scan QR
             </Button>
           </div>
         </form>
 
-        {/* Active Session Badge */}
         {activeSession && (
           <div className="p-3 rounded-2xl bg-cyan-50/70 dark:bg-cyan-950/40 border border-cyan-200 dark:border-cyan-800 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
               <span className="font-bold text-navy-950 dark:text-white">{activeSession.title || 'Location Session'}</span>
               <span className="text-slate-500 dark:text-slate-400 block text-[11px]">
-                Faculty: {activeSession.facultyName} • Code: <strong className="font-mono text-cyan-700 dark:text-cyan-300">{activeSession.sessionCode}</strong>
+                Faculty: {activeSession.facultyName} • Code: <strong className="font-mono text-cyan-700 dark:text-cyan-300">{activeSession.sessionCode}</strong> • Zone threshold: ±{activeSession.maxAccuracyMeters || TRACKING.DEFAULT_SESSION_ACCURACY}m
               </span>
             </div>
             <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${activeSession.active ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-rose-100 text-rose-800'}`}>
@@ -310,7 +331,6 @@ export const StudentLiveLocationMap = () => {
           </div>
         )}
 
-        {/* Friendly Errors & Warnings */}
         {sessionError && (
           <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -329,12 +349,21 @@ export const StudentLiveLocationMap = () => {
           <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-amber-600 shrink-0" />
             <span>
-              Waiting for a better GPS fix... (Current signal accuracy is ±{lowAccuracyValue}m; signals worse than 150m are ignored. Move near a window or outdoors.)
+              Waiting for a better GPS fix... (Signal accuracy ±{lowAccuracyValue}m; signals worse than {TRACKING.MAX_ACCURACY_METERS}m are ignored. Move near a window or go outdoors and turn on Wi-Fi.)
             </span>
           </div>
         )}
 
-        {/* Explicit Start Sharing / Stop Sharing Buttons */}
+        {/* Feature 6: Poor accuracy guidance hint */}
+        {isSharing && !waitingForBetterFix && (poorAccuracyHint || lowAccuracyForZones) && (
+          <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-[11px] flex items-start gap-2">
+            <Radio className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              GPS accuracy is currently ±{accuracy}m. <strong>Move near a window or go outdoors, and turn on Wi-Fi for better accuracy.</strong> Note: Browser GPS is typically 3–20 m outdoors and less accurate indoors.
+            </span>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-3 pt-1">
           <Button
             type="button"
@@ -380,9 +409,10 @@ export const StudentLiveLocationMap = () => {
         <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-slate-200 dark:border-navy-800">
           <span className="text-[10px] font-bold uppercase text-slate-400 block">GPS Accuracy</span>
           <span className="font-bold text-navy-950 dark:text-white mt-0.5 flex items-center gap-1">
-            <Radio className="w-3.5 h-3.5 text-cyan-500" />
+            <Radio className={`w-3.5 h-3.5 ${accuracy != null && accuracy <= 25 ? 'text-emerald-500' : 'text-amber-500'}`} />
             {accuracy !== null ? `±${accuracy} m` : 'Pending'}
           </span>
+          <span className="text-[9px] text-slate-400 block">Outdoors ~3–20 m</span>
         </div>
 
         <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-slate-200 dark:border-navy-800">
@@ -416,42 +446,62 @@ export const StudentLiveLocationMap = () => {
           <MapContainer
             center={mapCenter}
             zoom={mapZoom}
-            maxZoom={21}
+            maxZoom={TRACKING.MAP_MAX_ZOOM}
             scrollWheelZoom={true}
             className="h-full w-full z-0"
           >
             <MapFollower center={mapCenter} zoom={mapZoom} />
             <WorldTileLayers mapStyle={mapStyle} />
 
-            {/* College Zones (Hostel, Canteen, Library, etc.) */}
-            {collegeZones.map((zone) => (
-              <React.Fragment key={zone.id}>
-                <Circle
-                  center={[Number(zone.latitude), Number(zone.longitude)]}
-                  radius={Number(zone.radius) || 60}
-                  pathOptions={{
-                    color: zone.color || '#06b6d4',
-                    fillColor: zone.color || '#06b6d4',
-                    fillOpacity: 0.14,
-                    weight: 2,
-                    dashArray: '4, 4'
-                  }}
-                />
-                <Marker
-                  position={[Number(zone.latitude), Number(zone.longitude)]}
-                  icon={createZoneMarkerIcon(zone)}
-                >
-                  <Popup>
-                    <div className="p-2 text-xs text-navy-950">
-                      <p className="font-bold">{zone.name}</p>
-                      <p className="text-slate-500">Radius: {zone.radius}m</p>
-                    </div>
-                  </Popup>
-                </Marker>
-              </React.Fragment>
-            ))}
+            {/* College Zones (Normal, Red Zones, Campus Boundary) */}
+            {collegeZones.map((zone) => {
+              const isRed = Boolean(zone.isRedZone);
+              const isBoundary = Boolean(zone.isCampusBoundary || zone.zoneCategory === 'campus_boundary');
+              const strokeColor = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : (zone.color || '#06b6d4');
 
-            {/* Student Real Position & True Accuracy Circle */}
+              return (
+                <React.Fragment key={zone.id}>
+                  {zone.zoneType === 'polygon' && Array.isArray(zone.polygonPoints) && zone.polygonPoints.length >= 3 ? (
+                    <Polygon
+                      positions={zone.polygonPoints.map(p => [p.lat, p.lng])}
+                      pathOptions={{
+                        color: strokeColor,
+                        fillColor: strokeColor,
+                        fillOpacity: isRed ? 0.24 : isBoundary ? 0.05 : 0.14,
+                        weight: isBoundary ? 2.5 : 2,
+                        dashArray: isBoundary ? '8, 6' : null
+                      }}
+                    />
+                  ) : (
+                    <Circle
+                      center={[Number(zone.latitude), Number(zone.longitude)]}
+                      radius={Number(zone.radius) || 60}
+                      pathOptions={{
+                        color: strokeColor,
+                        fillColor: strokeColor,
+                        fillOpacity: isRed ? 0.24 : 0.14,
+                        weight: 2,
+                        dashArray: isRed ? null : '4, 4'
+                      }}
+                    />
+                  )}
+                  <Marker
+                    position={[Number(zone.latitude), Number(zone.longitude)]}
+                    icon={createZoneMarkerIcon(zone)}
+                  >
+                    <Popup>
+                      <div className="p-2 text-xs text-navy-950">
+                        <p className="font-bold">{isRed ? '⛔ Red Zone: ' : ''}{zone.name}</p>
+                        <p className="text-slate-500">
+                          {zone.zoneType === 'polygon' ? 'Polygon Area' : `Radius: ${zone.radius}m`}
+                        </p>
+                      </div>
+                    </Popup>
+                  </Marker>
+                </React.Fragment>
+              );
+            })}
+
             {activePoint && (
               <>
                 {(accuracy || activePoint.accuracy) > 0 && (

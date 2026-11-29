@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { MapContainer, Marker, Popup, Circle, useMap } from 'react-leaflet';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { MapContainer, Marker, Circle, Polygon, Polyline, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import QRCode from 'qrcode';
 import {
@@ -16,75 +16,76 @@ import {
   Users,
   Crosshair,
   AlertCircle,
-  Search
+  Search,
+  ShieldAlert,
+  Route,
+  SlidersHorizontal,
+  Info,
+  X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
+import { TRACKING } from '../../config/tracking';
 import {
   startLocationSession,
   endLocationSession,
+  updateSessionSettings,
   subscribeCollegeSessions,
   subscribeSessionStudentLocations
 } from '../../services/sessionService';
+import {
+  createAlert,
+  acknowledgeAlert,
+  subscribeSessionAlerts,
+  fetchSessionAlerts,
+  ALERT_TYPE_LABELS
+} from '../../services/alertService';
+import { evaluateStudentFixAgainstZones } from '../../services/breachDetector';
+import {
+  fetchSessionParticipants,
+  fetchStudentHistory,
+  generateSessionReport,
+  updateParticipantStatus
+} from '../../services/reportService';
 import { WorldTileLayers, MapStyleSwitcher } from '../map/WorldMapLayerSwitcher';
+import ClusteredStudentMarkers from './ClusteredStudentMarkers';
+import AlertsPanel from './AlertsPanel';
+import StudentDetailModal from './StudentDetailModal';
+import SessionReportModal from './SessionReportModal';
 import Button from '../common/Button';
 
 const WORLD_CENTER = [20, 0];
-const LIVE_WINDOW_MS = 60 * 1000; // 60s -> LIVE vs Stale tag
 
 const MapController = ({ target }) => {
   const map = useMap();
   const lastRef = useRef('');
   useEffect(() => {
     if (!target) return;
-    const key = `${target.lat.toFixed(4)},${target.lng.toFixed(4)},${target.zoom}`;
+    const key = `${target.lat.toFixed(5)},${target.lng.toFixed(5)},${target.zoom}`;
     if (lastRef.current !== key) {
       lastRef.current = key;
-      map.flyTo([target.lat, target.lng], target.zoom, { duration: 1.0 });
+      map.flyTo([target.lat, target.lng], target.zoom, { duration: 0.9 });
     }
   }, [target, map]);
   return null;
 };
 
-const createZoneIcon = (zone) =>
-  L.divIcon({
+const createZoneIcon = (zone) => {
+  const isRed = Boolean(zone.isRedZone);
+  const isBoundary = Boolean(zone.isCampusBoundary || zone.zoneCategory === 'campus_boundary');
+  const col = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : (zone.color || '#38bdf8');
+  const icon = isRed ? '⛔' : isBoundary ? '🛡️' : '📍';
+  return L.divIcon({
     className: 'custom-zone-label',
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
-        <div style="background:#0f172a;color:${zone.color || '#38bdf8'};border:1.5px solid ${zone.color || '#38bdf8'};padding:2px 6px;border-radius:8px;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.4);">
-          📍 ${zone.name}
+        <div style="background:${isRed ? '#881337' : '#0f172a'};color:#fff;border:1.5px solid ${col};padding:2px 7px;border-radius:8px;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.45);">
+          ${icon} ${zone.name}
         </div>
-        <div style="width:7px;height:7px;background:${zone.color || '#38bdf8'};border:1.5px solid white;border-radius:50%;margin-top:1px;"></div>
+        <div style="width:7px;height:7px;background:${col};border:1.5px solid white;border-radius:50%;margin-top:1px;"></div>
       </div>
     `,
     iconSize: [0, 0]
-  });
-
-const createStudentPinIcon = (student, isSelected) => {
-  const isDemo = Boolean(student.isDemo);
-  const tag = isDemo ? 'DEMO' : student.computedStatus;
-  const color = isDemo
-    ? '#8b5cf6'
-    : student.computedStatus === 'LIVE'
-    ? '#10b981'
-    : '#f59e0b';
-  const initial = (student.name || 'S').charAt(0).toUpperCase();
-
-  return L.divIcon({
-    className: 'custom-live-student',
-    html: `
-      <div style="position:relative;display:flex;align-items:center;justify-content:center;width:38px;height:38px;transform:translate(-50%,-50%);cursor:pointer;">
-        ${student.computedStatus === 'LIVE' && !isDemo ? `<div style="position:absolute;width:38px;height:38px;border-radius:50%;background:${color};opacity:0.35;animation:ping 1.5s infinite;"></div>` : ''}
-        <div style="position:relative;width:28px;height:28px;border-radius:50%;background:#061727;border:2.5px solid ${isSelected ? '#38bdf8' : color};color:white;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;box-shadow:0 3px 10px rgba(0,0,0,0.5);${isSelected ? 'transform:scale(1.2);' : ''}">
-          ${initial}
-        </div>
-        <div style="position:absolute;bottom:-9px;padding:1px 5px;border-radius:5px;background:${color};color:white;font-size:8px;font-weight:800;white-space:nowrap;box-shadow:0 2px 4px rgba(0,0,0,0.35);">
-          ${tag}
-        </div>
-      </div>
-    `,
-    iconSize: [38, 38],
-    iconAnchor: [19, 19]
   });
 };
 
@@ -99,8 +100,7 @@ const formatRelativeTime = (isoString) => {
 };
 
 /**
- * Generates 4 transient DEMO students ONLY in component memory for previewing.
- * Never written to Firestore or localStorage and never mixed into real records.
+ * Transient Demo preview students (memory-only, NEVER saved to Firestore or reports).
  */
 const buildTransientDemoStudents = (anchorLat, anchorLng) => {
   const baseLat = anchorLat ?? 11.4450;
@@ -113,6 +113,8 @@ const buildTransientDemoStudents = (anchorLat, anchorLng) => {
       studentUid: 'demo-preview-1',
       name: 'Demo Student 1 (Aarav)',
       regNumber: 'DEMO-01',
+      department: 'CSE',
+      year: 'III Year',
       latitude: baseLat + 0.00045,
       longitude: baseLng + 0.00035,
       accuracy: 8,
@@ -126,6 +128,8 @@ const buildTransientDemoStudents = (anchorLat, anchorLng) => {
       studentUid: 'demo-preview-2',
       name: 'Demo Student 2 (Priya)',
       regNumber: 'DEMO-02',
+      department: 'ECE',
+      year: 'II Year',
       latitude: baseLat - 0.00038,
       longitude: baseLng + 0.00055,
       accuracy: 12,
@@ -139,6 +143,8 @@ const buildTransientDemoStudents = (anchorLat, anchorLng) => {
       studentUid: 'demo-preview-3',
       name: 'Demo Student 3 (Karthik)',
       regNumber: 'DEMO-03',
+      department: 'IT',
+      year: 'IV Year',
       latitude: baseLat + 0.00062,
       longitude: baseLng - 0.00042,
       accuracy: 15,
@@ -152,46 +158,92 @@ const buildTransientDemoStudents = (anchorLat, anchorLng) => {
       studentUid: 'demo-preview-4',
       name: 'Demo Student 4 (Divya)',
       regNumber: 'DEMO-04',
+      department: 'CSE',
+      year: 'III Year',
       latitude: baseLat - 0.00072,
       longitude: baseLng - 0.00050,
       accuracy: 28,
       placeName: 'Preview Campus Gate (DEMO)',
       isSharing: true,
-      updatedAt: new Date(Date.now() - 95 * 1000).toISOString(),
+      updatedAt: new Date(Date.now() - 45 * 1000).toISOString(),
       isDemo: true
     }
   ];
 };
 
+const CHIP_STYLES = {
+  'IN RED ZONE': 'bg-rose-600 text-white animate-pulse',
+  'OUTSIDE CAMPUS': 'bg-violet-600 text-white',
+  LIVE: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+  STALE: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  OFFLINE: 'bg-slate-200 text-slate-700 dark:bg-navy-800 dark:text-slate-300',
+  STOPPED: 'bg-slate-200 text-slate-700 dark:bg-navy-800 dark:text-slate-300',
+  'GPS OFF': 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300',
+  DEMO: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300'
+};
+
 export const TeacherLiveMap = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, collegeTimezone } = useAuth();
   const { collegeZones, previewCoordinates, centerOnMyGps } = useLocation();
 
   const [sessionTitle, setSessionTitle] = useState('Campus Location Check');
+  const [maxAccuracyMeters, setMaxAccuracyMeters] = useState(TRACKING.DEFAULT_SESSION_ACCURACY);
   const [activeSessions, setActiveSessions] = useState([]);
   const [currentSession, setCurrentSession] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
 
   const [realStudents, setRealStudents] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [toastAlert, setToastAlert] = useState(null);
   const [showDemoStudents, setShowDemoStudents] = useState(false);
+
+  // Filters & Selection
   const [selectedStudentId, setSelectedStudentId] = useState(null);
+  const [focusRequest, setFocusRequest] = useState(null);
+  const [detailModalStudent, setDetailModalStudent] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [deptFilter, setDeptFilter] = useState('ALL');
+  const [yearFilter, setYearFilter] = useState('ALL');
   const [mapStyle, setMapStyle] = useState('satellite-labels');
   const [flyTarget, setFlyTarget] = useState(null);
+
+  // Student Path Overlay on Live Map
+  const [pathOverlay, setPathOverlay] = useState(null); // { studentName, points: [[lat,lng], ...] }
+
+  // End-of-session full report modal
+  const [endedReport, setEndedReport] = useState(null);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [isEnding, setIsEnding] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [, setTick] = useState(0); // forces 10s timestamp re-evaluation (LIVE vs STALE)
+  const [tick, setTick] = useState(0);
 
-  // Re-evaluate relative timestamps every 10 seconds
+  // Faculty-side breach & offline detection state refs
+  const breachTrackersRef = useRef(new Map());
+  const boundaryTrackersRef = useRef(new Map());
+  const lastSeenUpdateRef = useRef(new Map());
+  const offlineAlertSentRef = useRef(new Map());
+  const recentAlertSentRef = useRef(new Map());
+  const studentZoneStateRef = useRef(new Map()); // uid -> { inRedZone, outsideCampus }
+
+  const showToast = useCallback((text, tone = 'rose') => {
+    setToastAlert({ id: Date.now(), text, tone });
+    setTimeout(() => {
+      setToastAlert(prev => (prev && Date.now() - prev.id >= 5500 ? null : prev));
+    }, 6000);
+  }, []);
+
+  // Re-evaluate timestamps & offline students every 10 seconds
   useEffect(() => {
     const t = setInterval(() => setTick(n => n + 1), 10000);
     return () => clearInterval(t);
   }, []);
 
-  // Subscribe to this college's active sessions
+  // Subscribe to active sessions
   useEffect(() => {
     if (!currentUser?.collegeCode) return;
     const unsub = subscribeCollegeSessions(currentUser.collegeCode, (list) => {
@@ -206,7 +258,18 @@ export const TeacherLiveMap = () => {
     return () => unsub && unsub();
   }, [currentUser?.collegeCode]);
 
-  // Generate QR code whenever active session changes
+  // Reset detection maps when switching sessions
+  useEffect(() => {
+    breachTrackersRef.current.clear();
+    boundaryTrackersRef.current.clear();
+    lastSeenUpdateRef.current.clear();
+    offlineAlertSentRef.current.clear();
+    recentAlertSentRef.current.clear();
+    studentZoneStateRef.current.clear();
+    setPathOverlay(null);
+  }, [currentSession?.sessionCode]);
+
+  // Generate QR code URL
   const sessionJoinUrl = useMemo(() => {
     if (!currentSession?.sessionCode) return '';
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://clidge.vercel.app';
@@ -227,17 +290,133 @@ export const TeacherLiveMap = () => {
       .catch(() => setQrDataUrl(''));
   }, [sessionJoinUrl]);
 
-  // Subscribe to real students sharing into the active session
+  // Subscribe to student locations & session alerts
   useEffect(() => {
     if (!currentSession?.sessionCode) {
       setRealStudents([]);
+      setAlerts([]);
       return;
     }
-    const unsub = subscribeSessionStudentLocations(currentSession.sessionCode, (list) => {
-      setRealStudents(list);
-    });
-    return () => unsub && unsub();
+    const unsubLoc = subscribeSessionStudentLocations(currentSession.sessionCode, setRealStudents);
+    const unsubAlerts = subscribeSessionAlerts(currentSession.sessionCode, setAlerts);
+    return () => {
+      unsubLoc && unsubLoc();
+      unsubAlerts && unsubAlerts();
+    };
   }, [currentSession?.sessionCode]);
+
+  // Authoritative Faculty-Side Breach & Boundary Detection whenever student locations update
+  useEffect(() => {
+    if (!currentSession?.sessionCode || realStudents.length === 0) return;
+
+    const sessAccuracyCap = currentSession.maxAccuracyMeters ?? TRACKING.DEFAULT_SESSION_ACCURACY;
+
+    for (const s of realStudents) {
+      if (s.latitude == null || s.longitude == null) continue;
+      const uid = s.studentUid || s.id;
+      const prevSeen = lastSeenUpdateRef.current.get(uid);
+      const currUpdate = s.updatedAt || '';
+
+      // Evaluate only new fixes while student is sharing
+      if (prevSeen === currUpdate || s.isSharing === false || s.status === 'stopped' || s.status === 'gps_off') {
+        continue;
+      }
+      lastSeenUpdateRef.current.set(uid, currUpdate);
+      offlineAlertSentRef.current.delete(uid);
+
+      const evalRes = evaluateStudentFixAgainstZones({
+        student: s,
+        zones: collegeZones,
+        trackersMap: breachTrackersRef.current,
+        boundaryTrackersMap: boundaryTrackersRef.current,
+        timezone: collegeTimezone,
+        sessionMaxAccuracy: sessAccuracyCap
+      });
+
+      studentZoneStateRef.current.set(uid, {
+        inRedZone: evalRes.inRedZone,
+        activeRedZoneName: evalRes.activeRedZoneName,
+        outsideCampus: evalRes.outsideCampus
+      });
+
+      for (const ev of evalRes.events) {
+        const dedupKey = `${uid}_${ev.zoneId || 'campus'}_${ev.type}`;
+        const lastSentAt = recentAlertSentRef.current.get(dedupKey) || 0;
+
+        // Avoid duplicate alert if student redundancy or repeated tick fired within 15s
+        const alreadyRecentInFeed = alerts.some(
+          a =>
+            a.studentUid === uid &&
+            a.type === ev.type &&
+            (a.zoneId || null) === (ev.zoneId || null) &&
+            Date.now() - new Date(a.timestamp || a.createdAt || 0).getTime() < 20000
+        );
+
+        if (Date.now() - lastSentAt > 15000 && !alreadyRecentInFeed) {
+          recentAlertSentRef.current.set(dedupKey, Date.now());
+          createAlert(currentSession.sessionCode, {
+            studentUid: uid,
+            studentName: s.name,
+            rollNumber: s.regNumber || '',
+            department: s.department || '',
+            year: s.year || '',
+            collegeCode: currentSession.collegeCode,
+            zoneId: ev.zoneId,
+            zoneName: ev.zoneName,
+            type: ev.type,
+            lat: Number(s.latitude),
+            lng: Number(s.longitude),
+            accuracy: Number(s.accuracy || 0),
+            durationMs: ev.durationMs ?? null,
+            windowLabel: ev.windowLabel ?? null,
+            source: 'faculty'
+          });
+          const label = ALERT_TYPE_LABELS[ev.type]?.label || ev.type;
+          showToast(`${label}: ${s.name}${ev.zoneName ? ` — ${ev.zoneName}` : ''}`, ev.type === 'exit' ? 'emerald' : 'rose');
+        }
+      }
+    }
+  }, [realStudents, currentSession?.sessionCode, currentSession?.maxAccuracyMeters, collegeZones, collegeTimezone, alerts, showToast]);
+
+  // Faculty-side Signal Lost / Offline Detection (> 60s since updatedAt)
+  useEffect(() => {
+    if (!currentSession?.sessionCode || realStudents.length === 0) return;
+
+    for (const s of realStudents) {
+      const uid = s.studentUid || s.id;
+      if (s.isSharing === false || s.status === 'stopped' || s.status === 'gps_off') continue;
+      if (!s.updatedAt) continue;
+
+      const ageMs = Date.now() - new Date(s.updatedAt).getTime();
+      if (ageMs > TRACKING.SIGNAL_LOST_SECONDS * 1000 && !offlineAlertSentRef.current.get(uid)) {
+        offlineAlertSentRef.current.set(uid, true);
+
+        const alreadyRecent = alerts.some(
+          a =>
+            a.studentUid === uid &&
+            a.type === 'offline' &&
+            Date.now() - new Date(a.timestamp || a.createdAt || 0).getTime() < TRACKING.SIGNAL_LOST_SECONDS * 1000
+        );
+
+        if (!alreadyRecent) {
+          updateParticipantStatus(currentSession.sessionCode, uid, 'offline');
+          createAlert(currentSession.sessionCode, {
+            studentUid: uid,
+            studentName: s.name,
+            rollNumber: s.regNumber || '',
+            department: s.department || '',
+            year: s.year || '',
+            collegeCode: currentSession.collegeCode,
+            type: 'offline',
+            lat: s.latitude != null ? Number(s.latitude) : null,
+            lng: s.longitude != null ? Number(s.longitude) : null,
+            message: `No GPS update for > ${TRACKING.SIGNAL_LOST_SECONDS}s (Signal lost).`
+          });
+          showToast(`📡 Signal Lost: ${s.name} (offline > ${TRACKING.SIGNAL_LOST_SECONDS}s)`, 'amber');
+        }
+      }
+    }
+  }, [tick, realStudents, currentSession?.sessionCode, currentSession?.collegeCode, alerts, showToast]);
 
   const handleStartSession = async (e) => {
     e?.preventDefault();
@@ -246,7 +425,8 @@ export const TeacherLiveMap = () => {
     try {
       const created = await startLocationSession({
         facultyUser: currentUser,
-        title: sessionTitle
+        title: sessionTitle,
+        maxAccuracyMeters
       });
       setCurrentSession(created);
     } catch (err) {
@@ -256,67 +436,175 @@ export const TeacherLiveMap = () => {
     }
   };
 
-  const handleEndSession = async () => {
+  const handleChangeSessionAccuracy = async (newThreshold) => {
+    setMaxAccuracyMeters(newThreshold);
     if (!currentSession?.sessionCode) return;
-    setErrorMsg('');
     try {
-      await endLocationSession({
-        sessionCode: currentSession.sessionCode,
-        facultyUser: currentUser
-      });
-      setRealStudents([]);
+      const updated = await updateSessionSettings(
+        currentSession.sessionCode,
+        { maxAccuracyMeters: newThreshold },
+        currentUser
+      );
+      setCurrentSession(prev => prev ? { ...prev, ...updated, maxAccuracyMeters: newThreshold } : prev);
     } catch (err) {
       setErrorMsg(err.message);
     }
   };
 
-  // Compute demo anchor around real GPS, college zone, or sample coordinates
+  const handleEndSession = async () => {
+    if (!currentSession?.sessionCode) return;
+    setErrorMsg('');
+    setIsEnding(true);
+    const endingSession = { ...currentSession, endedAt: new Date().toISOString() };
+    try {
+      await endLocationSession({
+        sessionCode: currentSession.sessionCode,
+        facultyUser: currentUser
+      });
+
+      const [participants, sessAlerts] = await Promise.all([
+        fetchSessionParticipants(endingSession.sessionCode),
+        fetchSessionAlerts(endingSession.sessionCode)
+      ]);
+
+      // Merge any realStudents missing from participants collection (without touching demo students!)
+      const partMap = new Map(participants.map(p => [p.studentUid || p.id, p]));
+      for (const rs of realStudents) {
+        if (!rs.isDemo && !partMap.has(rs.studentUid || rs.id)) {
+          partMap.set(rs.studentUid || rs.id, {
+            studentUid: rs.studentUid || rs.id,
+            name: rs.name,
+            rollNumber: rs.regNumber || '',
+            department: rs.department || '',
+            year: rs.year || '',
+            email: rs.email || '',
+            joinedAt: rs.joinedAt || endingSession.createdAt,
+            leftAt: rs.stoppedAt || endingSession.endedAt
+          });
+        }
+      }
+      const allRealParticipants = Array.from(partMap.values());
+
+      const historyByStudent = {};
+      await Promise.all(
+        allRealParticipants.map(async (p) => {
+          const uid = p.studentUid || p.id;
+          historyByStudent[uid] = await fetchStudentHistory(endingSession.sessionCode, uid);
+        })
+      );
+
+      const generated = await generateSessionReport(
+        endingSession,
+        allRealParticipants,
+        sessAlerts,
+        historyByStudent,
+        collegeZones
+      );
+
+      setEndedReport(generated);
+      setReportModalOpen(true);
+      setRealStudents([]);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsEnding(false);
+    }
+  };
+
   const demoAnchor = useMemo(() => {
     if (previewCoordinates) return previewCoordinates;
     if (collegeZones.length > 0) {
       return { lat: Number(collegeZones[0].latitude), lng: Number(collegeZones[0].longitude) };
     }
-    const firstReal = realStudents.find(s => s.latitude && s.longitude);
+    const firstReal = realStudents.find(s => s.latitude != null && s.longitude != null);
     if (firstReal) return { lat: Number(firstReal.latitude), lng: Number(firstReal.longitude) };
     return { lat: 11.4450, lng: 78.2264 };
   }, [previewCoordinates, collegeZones, realStudents]);
 
-  // Compute normalized student entries with strict LIVE / STALE tag
+  // Compute full status for every real student
   const processedReal = useMemo(() => {
     return realStudents
       .filter(s => s.latitude !== undefined && s.longitude !== undefined)
       .map(s => {
+        const uid = s.studentUid || s.id;
         const ageMs = s.updatedAt ? Date.now() - new Date(s.updatedAt).getTime() : Infinity;
-        const isLive = Boolean(s.isSharing) && ageMs <= LIVE_WINDOW_MS;
+        const zoneState = studentZoneStateRef.current.get(uid) || {};
+
+        let computedStatus = 'LIVE';
+        if (s.status === 'stopped' || s.isSharing === false) {
+          computedStatus = 'STOPPED';
+        } else if (s.status === 'gps_off') {
+          computedStatus = 'GPS OFF';
+        } else if (ageMs > TRACKING.OFFLINE_WINDOW_MS) {
+          computedStatus = 'OFFLINE';
+        } else if (zoneState.inRedZone) {
+          computedStatus = 'IN RED ZONE';
+        } else if (zoneState.outsideCampus) {
+          computedStatus = 'OUTSIDE CAMPUS';
+        } else if (ageMs <= TRACKING.LIVE_WINDOW_MS) {
+          computedStatus = 'LIVE';
+        } else {
+          computedStatus = 'STALE';
+        }
+
         return {
           ...s,
-          id: s.studentUid || s.id,
-          computedStatus: isLive ? 'LIVE' : 'STALE'
+          id: uid,
+          computedStatus,
+          inRedZone: Boolean(zoneState.inRedZone),
+          outsideCampus: Boolean(zoneState.outsideCampus)
         };
       });
-  }, [realStudents]);
+  }, [realStudents, tick]);
+
+  // Summary Counters (Real Students Only)
+  const counters = useMemo(() => {
+    const total = processedReal.length;
+    const live = processedReal.filter(s => s.computedStatus === 'LIVE' || s.computedStatus === 'IN RED ZONE' || s.computedStatus === 'OUTSIDE CAMPUS').length;
+    const stale = processedReal.filter(s => s.computedStatus === 'STALE').length;
+    const offline = processedReal.filter(s => ['OFFLINE', 'STOPPED', 'GPS OFF'].includes(s.computedStatus)).length;
+    const inRedZone = processedReal.filter(s => s.computedStatus === 'IN RED ZONE').length;
+    return { total, live, stale, offline, inRedZone };
+  }, [processedReal]);
 
   const demoList = useMemo(() => {
     if (!showDemoStudents) return [];
     return buildTransientDemoStudents(demoAnchor.lat, demoAnchor.lng).map(s => ({
       ...s,
-      computedStatus: Date.now() - new Date(s.updatedAt).getTime() <= LIVE_WINDOW_MS ? 'LIVE' : 'STALE'
+      computedStatus: Date.now() - new Date(s.updatedAt).getTime() <= TRACKING.LIVE_WINDOW_MS ? 'LIVE' : 'STALE'
     }));
-  }, [showDemoStudents, demoAnchor]);
+  }, [showDemoStudents, demoAnchor, tick]);
+
+  const allUnfiltered = useMemo(() => [...processedReal, ...demoList], [processedReal, demoList]);
+
+  const departments = useMemo(() => {
+    const set = new Set(allUnfiltered.map(s => s.department).filter(Boolean));
+    return Array.from(set);
+  }, [allUnfiltered]);
+
+  const years = useMemo(() => {
+    const set = new Set(allUnfiltered.map(s => s.year).filter(Boolean));
+    return Array.from(set);
+  }, [allUnfiltered]);
 
   const combinedStudents = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    return [...processedReal, ...demoList].filter(s => {
+    return allUnfiltered.filter(s => {
+      if (statusFilter === 'RED_ZONE_ONLY' && s.computedStatus !== 'IN RED ZONE') return false;
+      if (statusFilter !== 'ALL' && statusFilter !== 'RED_ZONE_ONLY' && s.computedStatus !== statusFilter) return false;
+      if (deptFilter !== 'ALL' && (s.department || '') !== deptFilter) return false;
+      if (yearFilter !== 'ALL' && (s.year || '') !== yearFilter) return false;
       if (!term) return true;
       return (
         (s.name && s.name.toLowerCase().includes(term)) ||
         (s.placeName && s.placeName.toLowerCase().includes(term)) ||
-        (s.regNumber && s.regNumber.toLowerCase().includes(term))
+        (s.regNumber && s.regNumber.toLowerCase().includes(term)) ||
+        (s.rollNumber && s.rollNumber.toLowerCase().includes(term)) ||
+        (s.department && s.department.toLowerCase().includes(term))
       );
     });
-  }, [processedReal, demoList, searchTerm]);
+  }, [allUnfiltered, searchTerm, statusFilter, deptFilter, yearFilter]);
 
-  // Auto fly when Demo students checked or first real student appears
   useEffect(() => {
     if (showDemoStudents && demoAnchor) {
       setFlyTarget({ lat: demoAnchor.lat, lng: demoAnchor.lng, zoom: 17 });
@@ -332,6 +620,37 @@ export const TeacherLiveMap = () => {
       });
     }
   }, [processedReal, flyTarget]);
+
+  const handleSelectAndFocusStudent = useCallback((std) => {
+    const id = std.id || std.studentUid;
+    setSelectedStudentId(id);
+    setFlyTarget({ lat: Number(std.latitude), lng: Number(std.longitude), zoom: 19 });
+    setFocusRequest({ id, ts: Date.now() });
+  }, []);
+
+  const handleLocateFromAlert = useCallback((studentUid) => {
+    const found = allUnfiltered.find(s => (s.studentUid || s.id) === studentUid);
+    if (found) handleSelectAndFocusStudent(found);
+  }, [allUnfiltered, handleSelectAndFocusStudent]);
+
+  const handleShowPath = useCallback(async (std) => {
+    if (!currentSession?.sessionCode || std.isDemo) return;
+    const uid = std.studentUid || std.id;
+    const pts = await fetchStudentHistory(currentSession.sessionCode, uid);
+    const coords = pts.filter(p => p.lat != null && p.lng != null).map(p => [Number(p.lat), Number(p.lng)]);
+    if (coords.length > 0) {
+      setPathOverlay({ studentName: std.name, points: coords });
+      setFlyTarget({ lat: coords[coords.length - 1][0], lng: coords[coords.length - 1][1], zoom: 18 });
+    } else {
+      showToast(`No movement trail points recorded yet for ${std.name}.`, 'amber');
+    }
+  }, [currentSession?.sessionCode, showToast]);
+
+  const handleAcknowledgeAll = async () => {
+    if (!currentSession?.sessionCode) return;
+    const unread = alerts.filter(a => !a.acknowledged);
+    await Promise.all(unread.map(a => acknowledgeAlert(currentSession.sessionCode, a.id)));
+  };
 
   const defaultCenter = previewCoordinates
     ? [previewCoordinates.lat, previewCoordinates.lng]
@@ -360,10 +679,31 @@ export const TeacherLiveMap = () => {
 
   return (
     <div className="space-y-5">
+      {/* Live Floating In-App Alert Toast */}
+      {toastAlert && (
+        <div
+          className={`p-3.5 rounded-2xl border shadow-lg flex items-center justify-between gap-3 text-xs font-bold ${
+            toastAlert.tone === 'emerald'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : toastAlert.tone === 'amber'
+              ? 'bg-amber-600 text-white border-amber-500'
+              : 'bg-rose-600 text-white border-rose-500'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            {toastAlert.text}
+          </span>
+          <button type="button" onClick={() => setToastAlert(null)} className="p-1 hover:opacity-80">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* 1. Location Session Generator / Active QR Card */}
       <div className="bg-white dark:bg-navy-900 rounded-3xl p-5 sm:p-6 border border-slate-200/80 dark:border-navy-800 shadow-card">
         {!currentSession ? (
-          <form onSubmit={handleStartSession} className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <form onSubmit={handleStartSession} className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="text-base sm:text-lg font-extrabold text-navy-950 dark:text-white flex items-center gap-2">
                 <Compass className="w-5 h-5 text-cyan-600" /> Start a Live Location Session
@@ -379,9 +719,22 @@ export const TeacherLiveMap = () => {
                 placeholder="Session name (e.g. Lab Attendance)"
                 value={sessionTitle}
                 onChange={(e) => setSessionTitle(e.target.value)}
-                className="min-w-[210px] bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 dark:text-white"
+                className="min-w-[190px] bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 dark:text-white"
               />
-              <Button type="submit" variant="cyan" size="md" icon={Play} disabled={isCreating}>
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl px-3 py-2 text-xs shrink-0 whitespace-nowrap">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                <span className="text-[11px] text-slate-500 whitespace-nowrap">Zone Accuracy:</span>
+                <select
+                  value={maxAccuracyMeters}
+                  onChange={(e) => setMaxAccuracyMeters(Number(e.target.value))}
+                  className="bg-transparent font-bold text-navy-950 dark:text-white focus:outline-none whitespace-nowrap"
+                >
+                  {TRACKING.ACCURACY_OPTIONS.map(m => (
+                    <option key={m} value={m} className="text-navy-950">±{m}m{m === TRACKING.DEFAULT_SESSION_ACCURACY ? ' (Default)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+              <Button type="submit" variant="cyan" size="md" icon={Play} disabled={isCreating} className="whitespace-nowrap shrink-0">
                 {isCreating ? 'Starting...' : 'Start location session'}
               </Button>
             </div>
@@ -427,15 +780,29 @@ export const TeacherLiveMap = () => {
                   </button>
                 </div>
 
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Students open the QR link or enter code <strong>{currentSession.sessionCode}</strong> and tap Start Sharing.
-                </p>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>
+                    Students enter code <strong>{currentSession.sessionCode}</strong> &amp; tap Start Sharing.
+                  </span>
+                  <label className="inline-flex items-center gap-1 text-navy-900 dark:text-slate-200 font-semibold">
+                    <span>Zone Accuracy Limit:</span>
+                    <select
+                      value={currentSession.maxAccuracyMeters ?? maxAccuracyMeters}
+                      onChange={(e) => handleChangeSessionAccuracy(Number(e.target.value))}
+                      className="bg-slate-100 dark:bg-navy-800 rounded-lg px-2 py-0.5 text-[11px] font-bold"
+                    >
+                      {TRACKING.ACCURACY_OPTIONS.map(m => (
+                        <option key={m} value={m}>±{m}m</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <Button variant="danger" size="md" icon={Square} onClick={handleEndSession}>
-                End session
+              <Button variant="danger" size="md" icon={Square} onClick={handleEndSession} disabled={isEnding}>
+                {isEnding ? 'Generating Report...' : 'End session & Report'}
               </Button>
             </div>
           </div>
@@ -449,12 +816,44 @@ export const TeacherLiveMap = () => {
         )}
       </div>
 
-      {/* 2. Live Map & Controls */}
+      {/* 2. Summary Counters Bar (Feature 4) */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+        <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-navy-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase text-slate-400">Total Joined</span>
+          <p className="text-xl font-extrabold text-navy-950 dark:text-white mt-0.5">{counters.total}</p>
+        </div>
+        <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm">
+          <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">Live (&lt;30s)</span>
+          <p className="text-xl font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5">{counters.live}</p>
+        </div>
+        <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 shadow-sm">
+          <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">Stale (30–60s)</span>
+          <p className="text-xl font-extrabold text-amber-700 dark:text-amber-300 mt-0.5">{counters.stale}</p>
+        </div>
+        <div className="bg-white dark:bg-navy-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-navy-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase text-slate-500">Offline / Stopped</span>
+          <p className="text-xl font-extrabold text-slate-700 dark:text-slate-300 mt-0.5">{counters.offline}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setStatusFilter(f => f === 'RED_ZONE_ONLY' ? 'ALL' : 'RED_ZONE_ONLY')}
+          className={`text-left p-3.5 rounded-2xl border shadow-sm transition-all ${
+            counters.inRedZone > 0
+              ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700'
+              : 'bg-white dark:bg-navy-900 border-slate-200/80 dark:border-navy-800'
+          }`}
+        >
+          <span className="text-[10px] font-bold uppercase text-rose-600 dark:text-rose-400 flex items-center gap-1">
+            <ShieldAlert className="w-3 h-3" /> In Red Zones
+          </span>
+          <p className="text-xl font-extrabold text-rose-700 dark:text-rose-300 mt-0.5">{counters.inRedZone}</p>
+        </button>
+      </div>
+
+      {/* 3. Live Map & Controls */}
       <div className="bg-white dark:bg-navy-900 rounded-3xl border border-slate-200/80 dark:border-navy-800 shadow-card overflow-hidden">
-        {/* Toolbar */}
         <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-navy-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Show Demo Students Checkbox (never saved, never mixed with real DB) */}
+          <div className="flex flex-wrap items-center gap-2.5">
             <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 text-xs font-bold text-violet-900 dark:text-violet-200 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -476,115 +875,101 @@ export const TeacherLiveMap = () => {
             >
               <Crosshair className="w-3.5 h-3.5 text-cyan-600" /> Center GPS
             </button>
+
+            {pathOverlay && (
+              <button
+                type="button"
+                onClick={() => setPathOverlay(null)}
+                className="px-2.5 py-1.5 rounded-xl bg-cyan-600 text-white text-xs font-bold flex items-center gap-1"
+              >
+                <Route className="w-3.5 h-3.5" /> Path: {pathOverlay.studentName} ×
+              </button>
+            )}
           </div>
 
           <MapStyleSwitcher mapStyle={mapStyle} setMapStyle={setMapStyle} />
         </div>
 
-        {/* Main Split View: Map + Live Student List */}
+        {/* Main Split View: Clustered Map + Live Filterable Student List */}
         <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="lg:col-span-8 h-[420px] sm:h-[500px] relative">
+          <div className="lg:col-span-8 h-[440px] sm:h-[540px] relative">
             <MapContainer
               center={defaultCenter}
               zoom={defaultZoom}
-              maxZoom={21}
+              maxZoom={TRACKING.MAP_MAX_ZOOM}
               scrollWheelZoom={true}
               className="h-full w-full z-0"
             >
               <MapController target={flyTarget} />
               <WorldTileLayers mapStyle={mapStyle} />
 
-              {/* College Custom Zones */}
-              {collegeZones.map((zone) => (
-                <React.Fragment key={zone.id}>
-                  <Circle
-                    center={[Number(zone.latitude), Number(zone.longitude)]}
-                    radius={Number(zone.radius) || 60}
-                    pathOptions={{
-                      color: zone.color || '#06b6d4',
-                      fillColor: zone.color || '#06b6d4',
-                      fillOpacity: 0.12,
-                      weight: 2,
-                      dashArray: '4, 4'
-                    }}
-                  />
-                  <Marker
-                    position={[Number(zone.latitude), Number(zone.longitude)]}
-                    icon={createZoneIcon(zone)}
-                  />
-                </React.Fragment>
-              ))}
+              {/* College Custom Zones (Normal, Red Zones, Campus Boundary Polygon) */}
+              {collegeZones.map((zone) => {
+                const isRed = Boolean(zone.isRedZone);
+                const isBoundary = Boolean(zone.isCampusBoundary || zone.zoneCategory === 'campus_boundary');
+                const strokeColor = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : (zone.color || '#06b6d4');
 
-              {/* Student Pins + True Accuracy Circles */}
-              {combinedStudents.map((std) => (
-                <React.Fragment key={std.id}>
-                  {Number(std.accuracy) > 0 && (
-                    <Circle
-                      center={[Number(std.latitude), Number(std.longitude)]}
-                      radius={Number(std.accuracy)}
-                      pathOptions={{
-                        color: std.isDemo ? '#8b5cf6' : std.computedStatus === 'LIVE' ? '#10b981' : '#f59e0b',
-                        fillColor: std.isDemo ? '#8b5cf6' : std.computedStatus === 'LIVE' ? '#10b981' : '#f59e0b',
-                        fillOpacity: 0.14,
-                        weight: 1.2
-                      }}
+                return (
+                  <React.Fragment key={zone.id}>
+                    {zone.zoneType === 'polygon' && Array.isArray(zone.polygonPoints) && zone.polygonPoints.length >= 3 ? (
+                      <Polygon
+                        positions={zone.polygonPoints.map(p => [p.lat, p.lng])}
+                        pathOptions={{
+                          color: strokeColor,
+                          fillColor: strokeColor,
+                          fillOpacity: isRed ? 0.25 : isBoundary ? 0.05 : 0.14,
+                          weight: isBoundary ? 2.5 : 2,
+                          dashArray: isBoundary ? '8, 6' : isRed ? null : '4, 4'
+                        }}
+                      />
+                    ) : (
+                      <Circle
+                        center={[Number(zone.latitude), Number(zone.longitude)]}
+                        radius={Number(zone.radius) || 60}
+                        pathOptions={{
+                          color: strokeColor,
+                          fillColor: strokeColor,
+                          fillOpacity: isRed ? 0.25 : 0.12,
+                          weight: isRed ? 2.5 : 2,
+                          dashArray: isRed ? null : '4, 4'
+                        }}
+                      />
+                    )}
+                    <Marker
+                      position={[Number(zone.latitude), Number(zone.longitude)]}
+                      icon={createZoneIcon(zone)}
                     />
-                  )}
-                  <Marker
-                    position={[Number(std.latitude), Number(std.longitude)]}
-                    icon={createStudentPinIcon(std, selectedStudentId === std.id)}
-                    eventHandlers={{
-                      click: () => {
-                        setSelectedStudentId(std.id);
-                        setFlyTarget({ lat: Number(std.latitude), lng: Number(std.longitude), zoom: 18 });
-                      }
-                    }}
-                  >
-                    <Popup>
-                      <div className="p-3 text-xs text-navy-950 space-y-1.5 min-w-[200px]">
-                        <div className="flex items-center justify-between gap-2">
-                          <strong className="text-sm">{std.name}</strong>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              std.isDemo
-                                ? 'bg-violet-100 text-violet-800'
-                                : std.computedStatus === 'LIVE'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {std.isDemo ? 'DEMO' : std.computedStatus}
-                          </span>
-                        </div>
-                        <p className="text-cyan-700 font-semibold">{std.placeName}</p>
-                        <p className="font-mono text-[10px] text-slate-600">
-                          {Number(std.latitude).toFixed(6)}, {Number(std.longitude).toFixed(6)}
-                        </p>
-                        <p className="text-slate-500">
-                          Accuracy: ±{std.accuracy}m • {formatRelativeTime(std.updatedAt)}
-                        </p>
-                        <a
-                          href={`https://www.google.com/maps?q=${Number(std.latitude)},${Number(std.longitude)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-cyan-700 font-bold underline pt-1"
-                        >
-                          Open in maps <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </Popup>
-                  </Marker>
-                </React.Fragment>
-              ))}
+                  </React.Fragment>
+                );
+              })}
+
+              {/* Student Path Polyline Overlay */}
+              {pathOverlay && pathOverlay.points.length > 0 && (
+                <Polyline
+                  positions={pathOverlay.points}
+                  pathOptions={{ color: '#06b6d4', weight: 4, dashArray: '6, 4', opacity: 0.9 }}
+                />
+              )}
+
+              {/* Clustered 100+ Student Markers updating in place */}
+              <ClusteredStudentMarkers
+                students={combinedStudents}
+                alerts={alerts}
+                selectedStudentId={selectedStudentId}
+                focusRequest={focusRequest}
+                onSelectStudent={(std) => setSelectedStudentId(std.id || std.studentUid)}
+                onOpenDetails={(std) => setDetailModalStudent(std)}
+                onShowPath={handleShowPath}
+              />
             </MapContainer>
           </div>
 
-          {/* Right Panel: Live Student List */}
-          <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-navy-800 p-4 flex flex-col max-h-[500px]">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-navy-800 mb-3">
+          {/* Right Panel: Search, Filters, Student List */}
+          <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-navy-800 p-4 flex flex-col max-h-[540px]">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-navy-800 mb-2.5">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-navy-950 dark:text-white flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-cyan-600" />
-                Sharing Students ({processedReal.length})
+                Students ({combinedStudents.length})
               </h3>
               {showDemoStudents && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300">
@@ -593,22 +978,64 @@ export const TeacherLiveMap = () => {
               )}
             </div>
 
-            <div className="relative mb-3">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search student or place..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-navy-950 dark:text-white"
-              />
+            {/* Search + Status/Dept/Year Filters */}
+            <div className="space-y-2 mb-3 text-[11px]">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search name, roll no, or place..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-navy-950 dark:text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-lg px-2 py-1 font-semibold"
+                >
+                  <option value="ALL">All Status</option>
+                  <option value="RED_ZONE_ONLY">In Red Zone</option>
+                  <option value="LIVE">LIVE</option>
+                  <option value="STALE">STALE</option>
+                  <option value="OFFLINE">OFFLINE</option>
+                  <option value="STOPPED">STOPPED</option>
+                  <option value="GPS OFF">GPS OFF</option>
+                  <option value="OUTSIDE CAMPUS">Outside Campus</option>
+                </select>
+
+                <select
+                  value={deptFilter}
+                  onChange={(e) => setDeptFilter(e.target.value)}
+                  className="bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-lg px-2 py-1 font-semibold"
+                >
+                  <option value="ALL">All Depts</option>
+                  {departments.map(d => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+
+                <select
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  className="bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-lg px-2 py-1 font-semibold"
+                >
+                  <option value="ALL">All Years</option>
+                  {years.map(y => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
               {combinedStudents.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1">
                   <Users className="w-8 h-8 mx-auto text-slate-400 mb-1" />
-                  <p className="font-bold text-navy-900 dark:text-slate-200">No students sharing yet</p>
+                  <p className="font-bold text-navy-900 dark:text-slate-200">No matching students</p>
                   <p className="text-[11px]">
                     {currentSession
                       ? 'Share the QR code or session code above with students.'
@@ -616,68 +1043,111 @@ export const TeacherLiveMap = () => {
                   </p>
                 </div>
               ) : (
-                combinedStudents.map((std) => (
-                  <div
-                    key={std.id}
-                    onClick={() => {
-                      setSelectedStudentId(std.id);
-                      setFlyTarget({ lat: Number(std.latitude), lng: Number(std.longitude), zoom: 18 });
-                    }}
-                    className={`p-3 rounded-2xl border cursor-pointer transition-all text-xs space-y-1.5 ${
-                      selectedStudentId === std.id
-                        ? 'border-cyan-500 bg-cyan-50/50 dark:bg-cyan-950/30'
-                        : 'border-slate-200 dark:border-navy-800 bg-slate-50/60 dark:bg-navy-950/60 hover:border-cyan-400'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-navy-950 dark:text-white">{std.name}</p>
-                        {std.regNumber && (
-                          <p className="font-mono text-[10px] text-slate-500">{std.regNumber}</p>
-                        )}
+                combinedStudents.map((std) => {
+                  const statusBadge = std.isDemo ? 'DEMO' : std.computedStatus;
+                  const chipClass = CHIP_STYLES[statusBadge] || CHIP_STYLES.LIVE;
+                  const uid = std.studentUid || std.id;
+                  const violations = alerts.filter(
+                    a => a.studentUid === uid && (a.type === 'enter' || a.type === 'still_inside')
+                  ).length;
+
+                  return (
+                    <div
+                      key={std.id}
+                      onClick={() => handleSelectAndFocusStudent(std)}
+                      className={`p-3 rounded-2xl border cursor-pointer transition-all text-xs space-y-1.5 ${
+                        selectedStudentId === std.id
+                          ? 'border-cyan-500 bg-cyan-50/50 dark:bg-cyan-950/30'
+                          : std.computedStatus === 'IN RED ZONE'
+                          ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-950/30'
+                          : 'border-slate-200 dark:border-navy-800 bg-slate-50/60 dark:bg-navy-950/60 hover:border-cyan-400'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-navy-950 dark:text-white truncate">{std.name}</p>
+                          <p className="font-mono text-[10px] text-slate-500 truncate">
+                            {[std.regNumber || std.rollNumber, std.department, std.year].filter(Boolean).join(' • ') || 'Student'}
+                          </p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shrink-0 ${chipClass}`}>
+                          {statusBadge}
+                        </span>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                          std.isDemo
-                            ? 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300'
-                            : std.computedStatus === 'LIVE'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        }`}
-                      >
-                        {std.isDemo ? 'DEMO' : std.computedStatus}
-                      </span>
-                    </div>
 
-                    <p className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 flex items-start gap-1">
-                      <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{std.placeName || 'Locating...'}</span>
-                    </p>
+                      <p className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 flex items-start gap-1">
+                        <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span className="truncate">{std.placeName || 'Locating...'}</span>
+                      </p>
 
-                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-navy-800">
-                      <span className="flex items-center gap-1">
-                        <Radio className="w-3 h-3 text-cyan-500" /> ±{std.accuracy}m
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> {formatRelativeTime(std.updatedAt)}
-                      </span>
-                      <a
-                        href={`https://www.google.com/maps?q=${Number(std.latitude)},${Number(std.longitude)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-bold text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
-                      >
-                        Open in maps <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-navy-800">
+                        <span className="flex items-center gap-1">
+                          <Radio className="w-3 h-3 text-cyan-500" /> ±{std.accuracy}m
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> {formatRelativeTime(std.updatedAt)}
+                        </span>
+                        {violations > 0 && (
+                          <span className="font-bold text-rose-600">{violations} breach</span>
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailModalStudent(std);
+                            }}
+                            className="px-2 py-0.5 rounded-md bg-navy-950 dark:bg-cyan-700 text-white font-bold inline-flex items-center gap-0.5"
+                          >
+                            <Info className="w-2.5 h-2.5" /> Details
+                          </button>
+                          <a
+                            href={`https://www.google.com/maps?q=${Number(std.latitude)},${Number(std.longitude)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="font-bold text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
+                          >
+                            Maps <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
         </div>
       </div>
+
+      {/* 4. Live Alerts Panel */}
+      {currentSession && (
+        <AlertsPanel
+          alerts={alerts}
+          onAcknowledge={(alertId) => acknowledgeAlert(currentSession.sessionCode, alertId)}
+          onAcknowledgeAll={handleAcknowledgeAll}
+          onSelectStudent={handleLocateFromAlert}
+        />
+      )}
+
+      {/* Full Student Details Modal */}
+      <StudentDetailModal
+        isOpen={Boolean(detailModalStudent)}
+        onClose={() => setDetailModalStudent(null)}
+        student={detailModalStudent}
+        alerts={alerts}
+        onShowPath={handleShowPath}
+        onFlyTo={handleSelectAndFocusStudent}
+      />
+
+      {/* End-of-Session Report Modal */}
+      <SessionReportModal
+        isOpen={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        report={endedReport}
+        zones={collegeZones}
+      />
     </div>
   );
 };

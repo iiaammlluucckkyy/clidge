@@ -9,7 +9,6 @@
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
 
-  /* Custom scrollbar for modern dashboards */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -50,6 +49,27 @@
 
 .leaflet-popup-tip {
   background: white;
+}
+
+/* CLIDGE custom marker cluster badges */
+.clidge-cluster-icon {
+  background: transparent;
+}
+
+/* Red zone / Live marker ping animation */
+@keyframes clidgePing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
 }
 
 /* Glassmorphism and glow effects */
