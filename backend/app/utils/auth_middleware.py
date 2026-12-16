@@ -1,6 +1,18 @@
+import logging
 from functools import wraps
 from flask import request, jsonify, g
-from app.firebase_admin_client import verify_firebase_token
+from app.firebase_admin_client import verify_firebase_token, load_user_profile
+
+logger = logging.getLogger(__name__)
+
+
+def same_college(event) -> bool:
+    """False when the event belongs to a different college than the caller."""
+    caller = g.current_user.get('collegeCode')
+    if caller is None:  # local dev token
+        return True
+    return bool(event) and event.get('collegeCode') == caller
+
 
 def require_auth(f):
     """
@@ -27,7 +39,14 @@ def require_auth(f):
 
         token = parts[1]
         try:
-            claims = verify_firebase_token(token)
+            claims = dict(verify_firebase_token(token))
+            if not claims.get('dev_token'):
+                profile = load_user_profile(claims.get('uid'))
+                claims['role'] = profile.get('role', 'student')
+                claims['collegeCode'] = profile.get('collegeCode') or '__no_college__'
+                for field in ('name', 'registrationNumber', 'department'):
+                    if profile.get(field):
+                        claims[field] = profile[field]
             g.current_user = claims
             g.user_id = claims.get('uid') or claims.get('user_id')
         except ValueError as val_err:
@@ -35,10 +54,11 @@ def require_auth(f):
                 "success": False,
                 "error": str(val_err)
             }), 401
-        except Exception as err:
+        except Exception:
+            logger.exception("Authentication failed")
             return jsonify({
                 "success": False,
-                "error": f"Authentication failed: {str(err)}"
+                "error": "Authentication failed"
             }), 401
 
         return f(*args, **kwargs)

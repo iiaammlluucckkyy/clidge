@@ -94,6 +94,12 @@ _in_memory_participants: Dict[str, Dict[str, Any]] = {
 }
 
 
+# Sample data is for local development only
+if Config.FLASK_ENV == 'production':
+    _in_memory_events.clear()
+    _in_memory_participants.clear()
+
+
 def validate_coordinates(latitude: Any, longitude: Any, accuracy: Any) -> Tuple[bool, Optional[str]]:
     """
     Validates GPS coordinates and accuracy bounds.
@@ -309,7 +315,7 @@ def get_event_locations(event_id: str, caller_uid: str, caller_role: str = 'stud
     participants = get_all_event_participants(event_id)
     is_owner_teacher = (event.get('teacherId') == caller_uid)
     is_registered_student = any(p.get('studentId') == caller_uid for p in participants)
-    is_faculty = (caller_role in ('teacher', 'admin') or caller_uid.startswith('fac-'))
+    is_faculty = caller_role in ('teacher', 'admin')
 
     if not (is_owner_teacher or is_registered_student or is_faculty):
         return False, {
@@ -318,6 +324,10 @@ def get_event_locations(event_id: str, caller_uid: str, caller_role: str = 'stud
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     stale_threshold = Config.STALE_THRESHOLD_SECONDS
+
+    # A student sees only their own location
+    if not (is_owner_teacher or is_faculty):
+        participants = [p for p in participants if p.get('studentId') == caller_uid]
 
     locations_list = []
     db = get_firestore_db()

@@ -38,7 +38,9 @@ import { createAlert, fetchSessionAlerts, acknowledgeAlert } from '../src/servic
 import { createCollegeZone, fetchCollegeZones } from '../src/services/zoneService.js';
 import { startLocationSession, validateSessionForStudent } from '../src/services/sessionService.js';
 import { registerAccount } from '../src/services/authService.js';
-import keyHandler from '../api/validate-faculty-key.js';
+
+// Dummy value for Node tests only. Real keys are never stored in the repository.
+process.env.FACULTY_ACCESS_KEY = 'TEST-ONLY-FACULTY-KEY';
 
 // Clean in-memory localStorage mock for Node
 const store = new Map();
@@ -265,7 +267,7 @@ async function run() {
     password: 'Password@123',
     role: 'teacher',
     collegeName: 'Alpha College',
-    facultyAccessKey: 'CLIDGE-ADMIN-SECURE-2026',
+    facultyAccessKey: 'TEST-ONLY-FACULTY-KEY',
     timezone: 'Asia/Kolkata'
   });
   const fac2 = await registerAccount({
@@ -274,7 +276,7 @@ async function run() {
     password: 'Password@123',
     role: 'teacher',
     collegeName: 'Beta College',
-    facultyAccessKey: 'CLIDGE-ADMIN-SECURE-2026',
+    facultyAccessKey: 'TEST-ONLY-FACULTY-KEY',
     timezone: 'Europe/London'
   });
 
@@ -353,21 +355,10 @@ async function run() {
   assert(rulesText.includes('match /report/{docId}'), 'firestore.rules protects sessions/{code}/report/{docId}');
   assert(rulesText.includes("userProfile().role == 'teacher'"), 'firestore.rules aligns role check with "teacher"');
 
-  // ── 8. Server-Side Faculty Access Key Endpoint Check ──────────────────────
-  console.log('\n--- 8. Server-Side Faculty Key Endpoint ---');
-  process.env.FACULTY_ACCESS_KEY = 'TEST-SECRET-KEY-999';
-  const mockRes = () => {
-    const res = { statusCode: 200, body: null };
-    res.status = (code) => { res.statusCode = code; return res; };
-    res.json = (obj) => { res.body = obj; return res; };
-    return res;
-  };
-  const okRes = mockRes();
-  keyHandler({ method: 'POST', body: { key: 'TEST-SECRET-KEY-999' } }, okRes);
-  const badRes = mockRes();
-  keyHandler({ method: 'POST', body: { key: 'WRONG' } }, badRes);
-  assert(okRes.statusCode === 200 && okRes.body?.valid === true, 'Serverless handler accepts matching FACULTY_ACCESS_KEY env');
-  assert(badRes.statusCode === 403 && badRes.body?.valid === false, 'Serverless handler rejects wrong key with HTTP 403');
+  // ── 8. Faculty accounts are server-only ───────────────────────────────────
+  console.log('\n--- 8. Faculty Signup Lockdown ---');
+  assert(rulesText.includes("request.resource.data.role == 'student'"), 'firestore.rules lets clients create student profiles only');
+  assert(fs.existsSync(path.resolve('api/register-faculty.js')), 'Server-side faculty registration endpoint exists');
 
   console.log(`\n========================================`);
   console.log(`🏁 V2.0 FEATURE SUITE: ${passed} Passed, ${failed} Failed`);

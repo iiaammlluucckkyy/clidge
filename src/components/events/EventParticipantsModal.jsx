@@ -18,6 +18,7 @@ import Badge from '../common/Badge';
 import { useEvents } from '../../context/EventContext';
 import { useAuth } from '../../context/AuthContext';
 import { flaskApi } from '../../services/flaskApi';
+import { getApiToken } from '../../services/authService';
 
 export const EventParticipantsModal = ({ isOpen, onClose, event }) => {
   const { fetchParticipants } = useEvents();
@@ -41,12 +42,7 @@ export const EventParticipantsModal = ({ isOpen, onClose, event }) => {
       setParticipants(list);
 
       // 2. Fetch live GPS telemetry from Flask backend (GET /api/events/<event_id>/locations)
-      let token = currentUser?.uid ? `dev-token-${currentUser.uid}` : 'dev-token-fac-cse-108-uid';
-      if (currentUser?.getIdToken) {
-        try {
-          token = await currentUser.getIdToken();
-        } catch {}
-      }
+      const token = await getApiToken();
 
       const locResult = await flaskApi.getEventLocations(eventId, token);
       if (locResult?.locations) {

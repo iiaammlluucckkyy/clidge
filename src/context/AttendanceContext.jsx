@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { flaskApi } from '../services/flaskApi';
 import { offlineStorage } from '../services/offlineStorage';
 import { useAuth } from './AuthContext';
+import { getApiToken, getPersistedSession } from '../services/authService';
 
 const AttendanceContext = createContext();
 
@@ -90,7 +91,7 @@ export const AttendanceProvider = ({ children }) => {
    */
   const generateEventQr = async (eventId, validityMinutes = 60) => {
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + (currentUser?.uid || 'fac-001');
+      const token = await getApiToken();
       const res = await flaskApi.generateEventQr(eventId, token, validityMinutes);
       if (res && res.qr_token) {
         setActiveQrTokens(prev => ({
@@ -117,7 +118,7 @@ export const AttendanceProvider = ({ children }) => {
   const getEventQr = async (eventId) => {
     if (activeQrTokens[eventId]) return activeQrTokens[eventId];
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + (currentUser?.uid || 'fac-001');
+      const token = await getApiToken();
       const res = await flaskApi.getEventQr(eventId, token);
       if (res && res.qr_token) {
         setActiveQrTokens(prev => ({ ...prev, [eventId]: res }));
@@ -159,7 +160,7 @@ export const AttendanceProvider = ({ children }) => {
     }
 
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + studentId;
+      const token = await getApiToken();
       const res = await flaskApi.studentCheckIn({
         eventId,
         qrToken,
@@ -229,7 +230,7 @@ export const AttendanceProvider = ({ children }) => {
     }
 
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + studentId;
+      const token = await getApiToken();
       const res = await flaskApi.studentCheckOut({
         eventId,
         qrToken,
@@ -272,12 +273,14 @@ export const AttendanceProvider = ({ children }) => {
    * Synchronise all pending offline records to Flask backend
    */
   const syncPendingNow = async () => {
-    const items = await offlineStorage.getPendingAttendance();
-    if (!items || items.length === 0) return { success: true, count: 0 };
+    // Only send scans made by the person now signed in.
+    const uid = getPersistedSession()?.uid;
+    const items = (await offlineStorage.getPendingAttendance()).filter(item => item.studentId === uid);
+    if (items.length === 0) return { success: true, count: 0 };
 
     setIsSyncing(true);
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + (currentUser?.uid || 'std-001');
+      const token = await getApiToken();
       const payloadItems = items.map(item => ({
         sync_id: item.syncId,
         event_id: item.eventId,
@@ -317,7 +320,7 @@ export const AttendanceProvider = ({ children }) => {
    */
   const fetchAttendanceReport = async (eventId) => {
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + (currentUser?.uid || 'fac-001');
+      const token = await getApiToken();
       const report = await flaskApi.getEventAttendanceReport(eventId, token);
       if (report && report.success) {
         setCachedReports(prev => ({ ...prev, [eventId]: report }));
@@ -336,7 +339,7 @@ export const AttendanceProvider = ({ children }) => {
    */
   const exportCsvReport = async (eventId, eventTitle = 'Event') => {
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + (currentUser?.uid || 'fac-001');
+      const token = await getApiToken();
       const blob = await flaskApi.exportAttendanceCsv(eventId, token);
 
       if (blob) {
@@ -369,7 +372,7 @@ export const AttendanceProvider = ({ children }) => {
     if (!currentUser || currentUser.role !== 'student') return [];
     setIsLoadingHistory(true);
     try {
-      const token = await currentUser?.getIdToken?.().catch(() => null) || 'dev-token-' + currentUser.uid;
+      const token = await getApiToken();
       const res = await flaskApi.getStudentAttendanceHistory(token);
       if (res && res.success) {
         setStudentHistory(res.history || []);

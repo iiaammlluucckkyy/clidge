@@ -104,17 +104,10 @@ export const QRScannerModal = ({ isOpen, onClose, event, mode = 'scan', onOpenRe
     };
   }, [isOpen, event, mode]);
 
-  // When opening student scanner, prepopulate with event's token for quick 1-click testing
+  // Students must enter the code shown by faculty; it is never fetched for them.
   useEffect(() => {
-    if (isOpen && event && mode === 'scan') {
-      const eventId = event.id || event.eventId;
-      getEventQr(eventId).then(res => {
-        if (res?.qr_token) {
-          setManualToken(res.qr_token);
-        } else {
-          setManualToken(`clidge_qr_${eventId}_initial`);
-        }
-      });
+    if (isOpen && mode === 'scan') {
+      setManualToken('');
       setErrorMessage(null);
       setSuccessResult(null);
     }
@@ -147,7 +140,7 @@ export const QRScannerModal = ({ isOpen, onClose, event, mode = 'scan', onOpenRe
 
   const handleStudentAttendanceSubmit = async (selectedAction) => {
     const act = selectedAction || actionType;
-    const tokenToUse = manualToken.trim() || activeToken || `clidge_qr_${eventId}_initial`;
+    const tokenToUse = manualToken.trim();
 
     if (!tokenToUse) {
       setErrorMessage('Please scan a QR code or enter the session QR token.');

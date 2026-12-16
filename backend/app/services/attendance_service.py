@@ -1,4 +1,5 @@
 import os
+import logging
 import secrets
 import datetime
 from typing import Dict, Any, Tuple, Optional, List
@@ -12,6 +13,8 @@ from app.services.location_service import (
     _in_memory_participants,
     _in_memory_locations
 )
+
+logger = logging.getLogger(__name__)
 
 # In-memory storage for attendance records and active QR tokens
 # Structure:
@@ -48,6 +51,11 @@ _in_memory_qr_tokens: Dict[str, Dict[str, Any]] = {
 
 _processed_sync_ids: set = set()
 
+# Sample data is for local development only
+if Config.FLASK_ENV == 'production':
+    _in_memory_attendance.clear()
+    _in_memory_qr_tokens.clear()
+
 
 def generate_event_qr_token(
     event_id: str,
@@ -65,7 +73,7 @@ def generate_event_qr_token(
 
     # Security check: Teacher must own the event or be authorized faculty/admin
     is_owner = (event.get('teacherId') == caller_uid)
-    is_faculty = (caller_role in ('teacher', 'admin') or caller_uid.startswith('fac-'))
+    is_faculty = caller_role in ('teacher', 'admin')
 
     if not (is_owner or is_faculty):
         return False, {
@@ -104,16 +112,9 @@ def generate_event_qr_token(
     db = get_firestore_db()
     if db is not None:
         try:
-            event_ref = db.collection('events').document(event_id)
-            event_ref.update({
-                'currentQrToken': qr_token,
-                'qrIssuedAt': issued_iso,
-                'qrExpiresAt': expires_iso
-            })
-            # Also write to attendance_tokens subcollection for audit history
-            event_ref.collection('qr_tokens').document(token_entropy).set(token_meta)
+            db.collection('attendanceQrTokens').document(event_id).set(token_meta)
         except Exception:
-            pass
+            logger.exception("Could not save QR token")
 
     return True, {
         "message": "QR attendance token generated successfully.",
@@ -132,53 +133,36 @@ def get_active_qr_token(event_id: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_db()
     if db is not None:
         try:
-            event_ref = db.collection('events').document(event_id)
-            snap = event_ref.get()
+            snap = db.collection('attendanceQrTokens').document(event_id).get()
             if snap.exists:
-                data = snap.to_dict()
-                if data.get('currentQrToken'):
-                    return {
-                        "event_id": event_id,
-                        "qr_token": data.get('currentQrToken'),
-                        "issued_at": data.get('qrIssuedAt'),
-                        "expires_at": data.get('qrExpiresAt')
-                    }
+                return snap.to_dict()
         except Exception:
-            pass
+            logger.exception("Could not read QR token")
 
     return _in_memory_qr_tokens.get(event_id)
 
 
 def verify_event_qr_token(event_id: str, submitted_token: str) -> Tuple[bool, Optional[str]]:
     """
-    Validates a submitted QR code token against the event's active token and expiry.
+    Accepts only the exact, unexpired token issued for this event.
     """
     if not submitted_token or not isinstance(submitted_token, str):
         return False, "Invalid QR token format."
 
     active_meta = get_active_qr_token(event_id)
     if not active_meta:
-        # Check if submitted token follows valid pattern for initial/demo events
-        if submitted_token.startswith(f"clidge_qr_{event_id}") or submitted_token == 'CLIDGE-2026-AUTONOMOUS':
-            return True, None
         return False, "No active QR code has been generated for this event yet."
 
-    active_token = active_meta.get('qr_token')
-    if submitted_token.strip() != active_token.strip():
-        # Fallback support for general token match if generated recently
-        if not submitted_token.startswith(f"clidge_qr_{event_id}"):
-            return False, "Invalid QR code token for this campus event."
+    if not secrets.compare_digest(submitted_token.strip().encode(), str(active_meta.get('qr_token', '')).encode()):
+        return False, "Invalid QR code token for this campus event."
 
-    # Verify expiration
-    expires_at_str = active_meta.get('expires_at')
-    if expires_at_str:
-        try:
-            expires_at = datetime.datetime.fromisoformat(expires_at_str.replace('Z', '+00:00'))
-            now_utc = datetime.datetime.now(datetime.timezone.utc)
-            if now_utc > expires_at:
-                return False, "QR code token has expired. Please ask the teacher to regenerate the code."
-        except Exception:
-            pass
+    try:
+        expires_at = datetime.datetime.fromisoformat(active_meta['expires_at'].replace('Z', '+00:00'))
+        expired = datetime.datetime.now(datetime.timezone.utc) > expires_at
+    except Exception:
+        expired = True
+    if expired:
+        return False, "QR code token has expired. Please ask the teacher to regenerate the code."
 
     return True, None
 
@@ -208,7 +192,7 @@ def student_check_in(
         student_meta = {}
 
     # Check idempotency for offline sync retry
-    if sync_id and sync_id in _processed_sync_ids:
+    if sync_id and f"{student_id}:{event_id}:{sync_id}" in _processed_sync_ids:
         rec_key = f"att_{event_id}_{student_id}"
         existing = _in_memory_attendance.get(rec_key)
         return True, {
@@ -276,6 +260,7 @@ def student_check_in(
     attendance_record = {
         "attendanceId": record_key,
         "eventId": event_id,
+        "collegeCode": event.get('collegeCode'),
         "studentId": student_id,
         "studentName": student_name,
         "studentRegNumber": student_reg,
@@ -294,7 +279,7 @@ def student_check_in(
     # Store in memory
     _in_memory_attendance[record_key] = attendance_record
     if sync_id:
-        _processed_sync_ids.add(sync_id)
+        _processed_sync_ids.add(f"{student_id}:{event_id}:{sync_id}")
 
     # Persist to Firestore attendanceRecords collection (strictly separate from locations)
     if db is not None:
@@ -330,7 +315,7 @@ def student_check_out(
         student_meta = {}
 
     # Check idempotency for offline sync retry
-    if sync_id and sync_id in _processed_sync_ids:
+    if sync_id and f"{student_id}:{event_id}:{sync_id}" in _processed_sync_ids:
         rec_key = f"att_{event_id}_{student_id}"
         existing = _in_memory_attendance.get(rec_key)
         return True, {
@@ -350,6 +335,10 @@ def student_check_out(
         return False, {
             "error": "Unauthorized: You are not registered for this event."
         }, 403
+
+    is_valid_token, token_err = verify_event_qr_token(event_id, qr_token)
+    if not is_valid_token:
+        return False, {"error": token_err}, 400
 
     # 3. Retrieve existing check-in record
     record_key = f"att_{event_id}_{student_id}"
@@ -385,7 +374,7 @@ def student_check_out(
     existing_record['updatedAt'] = server_now
     if sync_id:
         existing_record['lastSyncId'] = sync_id
-        _processed_sync_ids.add(sync_id)
+        _processed_sync_ids.add(f"{student_id}:{event_id}:{sync_id}")
 
     _in_memory_attendance[record_key] = existing_record
 
@@ -421,8 +410,8 @@ def sync_offline_attendance(
     - Prevents duplicate synchronization using sync_id idempotency.
     - Preserves offline_queued_at timestamp, but sets verified server_timestamp.
     """
-    if not items or not isinstance(items, list):
-        return False, {"error": "Items payload must be a non-empty list."}, 400
+    if not items or not isinstance(items, list) or len(items) > 50 or not all(isinstance(i, dict) for i in items):
+        return False, {"error": "Items payload must be a list of 1 to 50 records."}, 400
 
     results = []
     success_count = 0
@@ -433,6 +422,13 @@ def sync_offline_attendance(
         action = (item.get('action') or 'check-in').lower()
         qr_token = item.get('qr_token') or item.get('qrToken') or ''
         offline_timestamp = item.get('offline_timestamp') or item.get('offlineTimestamp')
+
+        caller_college = (student_meta or {}).get('collegeCode')
+        if event_id and caller_college is not None:
+            event = get_event_record(str(event_id))
+            if event and event.get('collegeCode') != caller_college:
+                results.append({"sync_id": sync_id, "success": False, "error": "Event belongs to another college."})
+                continue
 
         if not event_id:
             results.append({
@@ -511,7 +507,7 @@ def get_event_attendance_report(
     participants = get_all_event_participants(event_id)
     is_owner_teacher = (event.get('teacherId') == caller_uid)
     is_registered_student = any(p.get('studentId') == caller_uid for p in participants)
-    is_faculty = (caller_role in ('teacher', 'admin') or caller_uid.startswith('fac-'))
+    is_faculty = caller_role in ('teacher', 'admin')
 
     if not (is_owner_teacher or is_registered_student or is_faculty):
         return False, {
@@ -708,6 +704,14 @@ def get_student_attendance_history(student_id: str) -> Tuple[bool, Dict[str, Any
     }, 200
 
 
+def _csv_safe(value) -> str:
+    """Escape quotes and stop spreadsheets running a cell as a formula."""
+    text = str(value if value is not None else '')
+    if text.startswith(('=', '+', '-', '@', '\t', '\r')):
+        text = "'" + text
+    return text.replace('"', '""')
+
+
 def generate_attendance_csv(
     event_id: str,
     caller_uid: str,
@@ -721,8 +725,8 @@ def generate_attendance_csv(
         return False, report.get('error', 'Error generating report'), status_code
 
     records = report.get('individual_records', [])
-    event_title = report.get('event_title', event_id).replace('"', '""')
-    venue = report.get('venue', 'Venue').replace('"', '""')
+    event_title = _csv_safe(report.get('event_title', event_id))
+    venue = _csv_safe(report.get('venue', 'Venue'))
 
     lines = [
         f'"CLIDGE CAMPUS ATTENDANCE REPORT"',
@@ -739,9 +743,9 @@ def generate_attendance_csv(
     ]
 
     for r in records:
-        name = (r.get('student_name') or '').replace('"', '""')
-        reg = (r.get('registration_number') or '').replace('"', '""')
-        dept = (r.get('department') or '').replace('"', '""')
+        name = _csv_safe(r.get('student_name') or '')
+        reg = _csv_safe(r.get('registration_number') or '')
+        dept = _csv_safe(r.get('department') or '')
         status = r.get('attendance_status', 'ABSENT')
         cin = r.get('check_in_time') or '—'
         cout = r.get('check_out_time') or '—'

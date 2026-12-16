@@ -365,7 +365,11 @@ export const fetchEventParticipants = async (eventId, currentUser) => {
 
   if (isLiveFirebase()) {
     try {
-      const q = query(collection(db, 'eventParticipants'), where('eventId', '==', eventId));
+      const q = query(
+        collection(db, 'eventParticipants'),
+        where('eventId', '==', eventId),
+        where('collegeCode', '==', currentUser.collegeCode)
+      );
       const snap = await getDocs(q);
       if (!snap.empty) {
         return snap.docs.map(d => ({ id: d.id, ...d.data() }));

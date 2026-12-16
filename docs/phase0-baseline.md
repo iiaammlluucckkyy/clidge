@@ -1,3 +1,5 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # Phase 0 Baseline Report: CLIDGE Smart Campus Platform
 
 **Date:** November 26, 2026  
@@ -63,7 +65,7 @@ All secrets are sanitized in accordance with Rule 3:
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Cloud Messaging ID | Configured | `123456789012` |
 | `VITE_FIREBASE_APP_ID` | Firebase Web App ID | Configured | `1:123456789:web:abcdef` |
 | `VITE_FLASK_API_URL` | Backend REST Endpoint | Configured | `http://localhost:5000/api` |
-| `VITE_ADMIN_PROVISION_SECRET` | Secret for Faculty Provisioning | Configured | `CLIDGE-ADMIN-SECURE-2026` |
+| `FACULTY_ACCESS_KEY` | Secret for Faculty Provisioning | Configured | `<set-in-your-hosting-settings>` |
 
 ---
 

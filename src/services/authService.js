@@ -1,4 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -22,64 +23,22 @@ import {
   firebaseConfig,
   isFirebaseConfigured
 } from './firebaseConfig.js';
-
-// SHA-256 digests used ONLY for offline Demo Mode / Node unit tests when no serverless endpoint exists
-const OFFLINE_DEMO_KEY_DIGESTS = [
-  '1a547ce6f1d9765b6e542f35ecc4f33663defc8c1d066aef1a7165774821db45',
-  '4e66cffe6b6c9638073b66e12be82c3f4d257bd1e18de35a95d8d3efe402318b'
-];
-
-const sha256Hex = async (value) => {
-  if (!value) return '';
-  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
-    const data = new TextEncoder().encode(value);
-    const buf = await globalThis.crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  return '';
-};
+import { offlineStorage } from './offlineStorage.js';
 
 /**
- * Verify Faculty Access Key:
- * - In Live Firebase browser production: validates strictly via /api/validate-faculty-key (server-side env).
- * - In Demo Mode / headless Node unit tests: compares against Node process.env or SHA-256 digest (plaintext key never in bundle).
+ * Demo-mode-only key check. In Live Firebase mode the key is verified by
+ * /api/register-faculty on the server, and no key or digest ships in the bundle.
+ * Headless Node tests compare against process.env; the Vite dev server accepts any
+ * non-empty value because demo data never leaves the browser.
  */
 export const verifyFacultyAccessKey = async (submittedKey) => {
   const cleanKey = (submittedKey || '').trim();
-  if (!cleanKey) return false;
+  if (!cleanKey || isLiveFirebase()) return false;
 
-  if (isLiveFirebase()) {
-    try {
-      const resp = await fetch('/api/validate-faculty-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: cleanKey })
-      });
-      if (!resp.ok) {
-        const data = await resp.json().catch(() => ({}));
-        if (resp.status === 500 && data?.error) {
-          throw new Error(data.error);
-        }
-        return false;
-      }
-      const data = await resp.json().catch(() => ({}));
-      return Boolean(data?.valid);
-    } catch (err) {
-      if (err.message?.includes('FACULTY_ACCESS_KEY')) throw err;
-      throw new Error('Could not verify Faculty Access Key with the server. Check your connection and try again.');
-    }
+  if (typeof window === 'undefined') {
+    return Boolean(process.env.FACULTY_ACCESS_KEY) && cleanKey === process.env.FACULTY_ACCESS_KEY;
   }
-
-  // Offline Demo / headless Node test fallback (only reads Node process.env, never import.meta.env)
-  const serverEnvKey = (typeof window === 'undefined' && typeof process !== 'undefined' && process.env)
-    ? (process.env.FACULTY_ACCESS_KEY || process.env.ADMIN_PROVISION_SECRET)
-    : '';
-
-  if (serverEnvKey && cleanKey === serverEnvKey) return true;
-  const digest = await sha256Hex(cleanKey);
-  return OFFLINE_DEMO_KEY_DIGESTS.includes(digest);
+  return Boolean(import.meta.env?.DEV);
 };
 
 // Safe placeholder initialization in Demo Mode so SDK calls never crash on boot
@@ -95,6 +54,14 @@ const safeInitConfig = isFirebaseConfigured()
     };
 
 const app = getApps().length === 0 ? initializeApp(safeInitConfig) : getApps()[0];
+// Optional App Check: blocks scripts that call Firebase from outside your site.
+// Set VITE_RECAPTCHA_SITE_KEY, then turn on enforcement in the Firebase console.
+if (typeof window !== 'undefined' && import.meta.env?.VITE_RECAPTCHA_SITE_KEY) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
+    isTokenAutoRefreshEnabled: true
+  });
+}
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
@@ -125,7 +92,10 @@ const LEGACY_TEST_COLLEGE = {
   createdAt: '2024-01-10T09:00:00.000Z'
 };
 
-const DEFAULT_AUTHORIZED_USERS = [
+// Vite replaces import.meta.env.PROD at build time, so demo passwords are dropped from the bundle.
+const IS_PROD_BUILD = import.meta.env?.PROD === true;
+
+const DEFAULT_AUTHORIZED_USERS = IS_PROD_BUILD ? [] : [
   {
     uid: 'fac-indrapriyadharshini-uid',
     name: 'Prof. Indrapriyadharshini',
@@ -227,6 +197,32 @@ const saveLocalUser = (userRecord) => {
 };
 
 export const isLiveFirebase = () => isFirebaseConfigured();
+
+// Data cached in the browser. Cleared on logout in Live mode (shared phones and lab PCs).
+const CACHED_DATA_KEYS = [
+  'clidge_location_sessions_v1',
+  'clidge_session_locations_v1',
+  'clidge_session_alerts_v1',
+  'clidge_location_history_v1',
+  'clidge_participants_v1',
+  'clidge_session_reports_v1',
+  'clidge_college_zones_v1',
+  'clidge_persisted_events_v6',
+  'clidge_persisted_participants_v6',
+  LOCAL_USERS_KEY,
+  LOCAL_COLLEGES_KEY
+];
+
+const withoutPassword = ({ password, passwords, ...profile }) => profile;
+
+// Earlier versions saved plain-text passwords in the browser. Remove them.
+if (typeof window !== 'undefined' && isFirebaseConfigured()) {
+  try {
+    localStorage.removeItem(LOCAL_USERS_KEY);
+    const saved = localStorage.getItem(LOCAL_SESSION_KEY);
+    if (saved) localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(withoutPassword(JSON.parse(saved))));
+  } catch {}
+}
 
 const COLLEGE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -377,25 +373,21 @@ export const registerAccount = async ({
       throw new Error('College name is required when signing up as Faculty.');
     }
 
-    const validKey = await verifyFacultyAccessKey(facultyAccessKey);
+    const validKey = isLiveFirebase()
+      ? Boolean(facultyAccessKey?.trim()) // the server decides
+      : await verifyFacultyAccessKey(facultyAccessKey);
     if (!validKey) {
       throw new Error('Invalid Faculty Access Key. Ask the app owner for the secret Faculty Access Key, or sign up as a Student.');
     }
 
     resolvedCollegeName = collegeName.trim();
-    resolvedCollegeCode = generateRandomCollegeCode();
 
-    if (isLiveFirebase()) {
-      for (let i = 0; i < 5; i++) {
-        const snap = await getDoc(doc(db, 'colleges', resolvedCollegeCode));
-        if (!snap.exists()) break;
-        resolvedCollegeCode = generateRandomCollegeCode();
-      }
-    } else {
+    // In Live mode the server assigns the college code.
+    if (!isLiveFirebase()) {
       const cols = getLocalColleges();
-      while (cols[resolvedCollegeCode]) {
+      do {
         resolvedCollegeCode = generateRandomCollegeCode();
-      }
+      } while (cols[resolvedCollegeCode]);
     }
   } else {
     // Student signup: check that collegeCode exists BEFORE creating Firebase Auth account
@@ -408,40 +400,52 @@ export const registerAccount = async ({
   let uid = `${normalizedRole === 'teacher' ? 'fac' : 'std'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   if (isLiveFirebase()) {
+    let createdUser = null;
     try {
       const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+      createdUser = cred.user;
       uid = cred.user.uid;
       await updateProfile(cred.user, { displayName: name.trim() });
 
-      const userPayload = {
-        uid,
-        name: name.trim(),
-        email: normalizedEmail,
-        role: normalizedRole,
-        collegeCode: resolvedCollegeCode,
-        collegeName: resolvedCollegeName,
-        collegeTimezone: resolvedTimezone,
-        registrationNumber: (registrationNumber || '').trim().toUpperCase(),
-        department: (department || 'General').trim(),
-        year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student').trim(),
-        createdAt: serverTimestamp()
-      };
-
-      // Write user profile FIRST so security rules recognize sameCollege() / isFaculty()
-      await setDoc(doc(db, 'users', uid), userPayload);
-
-      // If Faculty, create the college record now (with timezone)
       if (normalizedRole === 'teacher') {
-        await setDoc(doc(db, 'colleges', resolvedCollegeCode), {
-          code: resolvedCollegeCode,
-          name: resolvedCollegeName,
-          timezone: resolvedTimezone,
-          createdBy: uid,
-          createdByName: name.trim(),
+        const resp = await fetch('/api/register-faculty', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${await cred.user.getIdToken()}`
+          },
+          body: JSON.stringify({
+            key: facultyAccessKey.trim(),
+            name: name.trim(),
+            collegeName: resolvedCollegeName,
+            timezone: resolvedTimezone,
+            registrationNumber,
+            department
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.collegeCode) {
+          throw new Error(data.error || 'Could not create the faculty account. Please try again.');
+        }
+        resolvedCollegeCode = data.collegeCode;
+      } else {
+        await setDoc(doc(db, 'users', uid), {
+          uid,
+          name: name.trim(),
+          email: normalizedEmail,
+          role: 'student',
+          collegeCode: resolvedCollegeCode,
+          collegeName: resolvedCollegeName,
+          collegeTimezone: resolvedTimezone,
+          registrationNumber: (registrationNumber || '').trim().toUpperCase(),
+          department: (department || 'General').trim(),
+          year: (year || 'Student').trim(),
           createdAt: serverTimestamp()
         });
       }
     } catch (err) {
+      // Do not leave a sign-in account behind without a profile.
+      if (createdUser) await createdUser.delete().catch(() => {});
       throw new Error(formatAuthError(err));
     }
   } else {
@@ -474,11 +478,13 @@ export const registerAccount = async ({
     registrationNumber: (registrationNumber || '').trim().toUpperCase(),
     department: (department || 'General').trim(),
     year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student').trim(),
-    password,
     createdAt: createdAtIso
   };
 
-  saveLocalUser(userProfile);
+  if (!isLiveFirebase()) {
+    userProfile.password = password;
+    saveLocalUser(userProfile);
+  }
   localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userProfile));
   return userProfile;
 };
@@ -529,6 +535,7 @@ export const registerStudent = async ({
         createdAt: serverTimestamp()
       });
     } catch (err) {
+      if (auth.currentUser?.uid === uid) await auth.currentUser.delete().catch(() => {});
       throw new Error(formatAuthError(err));
     }
   }
@@ -544,11 +551,13 @@ export const registerStudent = async ({
     collegeCode: collegeDoc.code,
     collegeName: collegeDoc.name,
     collegeTimezone: collegeDoc.timezone || getDefaultBrowserTimezone(),
-    password,
     createdAt
   };
 
-  saveLocalUser(userProfile);
+  if (!isLiveFirebase()) {
+    userProfile.password = password;
+    saveLocalUser(userProfile);
+  }
   localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userProfile));
   return userProfile;
 };
@@ -647,7 +656,20 @@ export const logoutUser = async () => {
     localStorage.removeItem(LOCAL_SESSION_KEY);
     localStorage.removeItem('clidge_current_session_v4');
     localStorage.removeItem('clidge_current_session_v2');
+    if (isLiveFirebase()) {
+      CACHED_DATA_KEYS.forEach(key => localStorage.removeItem(key));
+      await offlineStorage.clearCachedAttendance();
+    }
   }
+};
+
+/** ID token for the optional Flask API. Demo mode returns a dev token. */
+export const getApiToken = async () => {
+  if (isLiveFirebase()) {
+    if (!auth.currentUser) throw new Error('Your sign-in expired. Please sign in again.');
+    return auth.currentUser.getIdToken();
+  }
+  return `dev-token-${getPersistedSession()?.uid || 'anonymous'}`;
 };
 
 export const getPersistedSession = () => {
@@ -672,7 +694,7 @@ export const provisionTeacherAccount = async ({
   collegeName = 'Muthayammal Engineering College',
   adminSecret
 }) => {
-  const isAuthorized = await verifyFacultyAccessKey(adminSecret);
+  const isAuthorized = isLiveFirebase() || (await verifyFacultyAccessKey(adminSecret));
   if (!isAuthorized) {
     throw new Error('Unauthorized: Invalid administrative authorization secret key.');
   }

@@ -21,6 +21,7 @@ import { WorldTileLayers } from '../map/WorldMapLayerSwitcher';
 import { fetchStudentHistory } from '../../services/reportService';
 import { ALERT_TYPE_LABELS } from '../../services/alertService';
 import { TRACKING } from '../../config/tracking';
+import { csvCell, escapeHtml } from '../../utils/sanitize.js';
 
 const formatDurationHuman = (ms) => {
   if (!ms || ms < 0) return '0m';
@@ -45,7 +46,6 @@ const formatDateTime = (iso) => {
   } catch { return '—'; }
 };
 
-const csvEscape = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
 const ReplayMapFollower = ({ center }) => {
   const map = useMap();
@@ -62,7 +62,7 @@ const createReplayIcon = (name) =>
     className: 'custom-replay-pin',
     html: `
       <div style="width:28px;height:28px;border-radius:9999px;background:#0891b2;border:3px solid #fff;color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.45);transform:translate(-50%,-50%);">
-        ${(name || 'S').charAt(0).toUpperCase()}
+        ${escapeHtml((name || 'S').charAt(0).toUpperCase())}
       </div>
     `,
     iconSize: [28, 28],
@@ -215,7 +215,7 @@ export const SessionReportModal = ({
       'End Time',
       'Duration',
       'Students Joined'
-    ].map(csvEscape).join(','));
+    ].map(csvCell).join(','));
     lines.push([
       report.title,
       report.sessionCode,
@@ -224,7 +224,7 @@ export const SessionReportModal = ({
       report.endTime,
       formatDurationHuman(report.totalDurationMs),
       report.totalStudents
-    ].map(csvEscape).join(','));
+    ].map(csvCell).join(','));
     lines.push('');
 
     lines.push([
@@ -241,7 +241,7 @@ export const SessionReportModal = ({
       'Allowed Visits',
       'Left Campus Events',
       'Location Timeline'
-    ].map(csvEscape).join(','));
+    ].map(csvCell).join(','));
 
     for (const s of students) {
       lines.push([
@@ -258,11 +258,11 @@ export const SessionReportModal = ({
         s.allowedVisits,
         s.leftCampusEvents,
         s.timelineText
-      ].map(csvEscape).join(','));
+      ].map(csvCell).join(','));
     }
 
     lines.push('');
-    lines.push(['Alert Time', 'Student', 'Roll No', 'Type', 'Zone / Details', 'Accuracy (m)', 'Acknowledged'].map(csvEscape).join(','));
+    lines.push(['Alert Time', 'Student', 'Roll No', 'Type', 'Zone / Details', 'Accuracy (m)', 'Acknowledged'].map(csvCell).join(','));
     for (const a of alertsLog) {
       lines.push([
         a.timestamp || a.createdAt,
@@ -272,7 +272,7 @@ export const SessionReportModal = ({
         a.zoneName || a.message || '',
         a.accuracy ?? '',
         a.acknowledged ? 'Yes' : 'No'
-      ].map(csvEscape).join(','));
+      ].map(csvCell).join(','));
     }
 
     // UTF-8 BOM for seamless Excel opening

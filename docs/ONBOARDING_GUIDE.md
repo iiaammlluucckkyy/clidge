@@ -1,3 +1,5 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # CLIDGE Institutional Onboarding Guide
 
 A comprehensive guide for college administrators and academic departments adopting the **CLIDGE Smart Student Location Tracking & Campus Attendance Platform**.
@@ -30,7 +32,7 @@ flowchart LR
 4. **Environment Secrets:** Populate the environment variables detailed in [`.env.example`](../.env.example).
 
 ### Step 2: Faculty & Coordinator Provisioning
-- Institutional administrators hold the `VITE_ADMIN_PROVISION_SECRET`.
+- Institutional administrators hold the `FACULTY_ACCESS_KEY`.
 - Open the login portal at `/login?portal=teacher` and select **"Admin Provisioning"**.
 - Enter the faculty member's official college email, department, designation, and employee code.
 - Provide the trusted administrative secret to instantly provision their verified coordinator account.
