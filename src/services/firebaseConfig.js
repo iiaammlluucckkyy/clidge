@@ -9,12 +9,12 @@
  * ============================================================================
  */
 export const PASTED_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBKAxB4fN8-RcB4iPkrglb56-3Vg3MNyvM",
-  authDomain: "clidge-827ab.firebaseapp.com",
-  projectId: "clidge-827ab",
-  storageBucket: "clidge-827ab.firebasestorage.app",
-  messagingSenderId: "193612065259",
-  appId: "1:193612065259:web:7ef29c726d46b33ac091ae"
+  apiKey: "AIzaSyDlsG-HPbS7bi5skDb-Fo11IIgVerP92cg",
+  authDomain: "clidge-test-dd674.firebaseapp.com",
+  projectId: "clidge-test-dd674",
+  storageBucket: "clidge-test-dd674.firebasestorage.app",
+  messagingSenderId: "1048150230987",
+  appId: "1:1048150230987:web:51267c6965904dd6b9584e"
 };
 
 // ============================================================================
