@@ -88,3 +88,4 @@ node scripts/testNewFeatures.js
 ## Credits
 
 Conceptualized and built for campus coordination and student safety by **Lakshmanaraja Ramaraj** (Department of CSE, Muthayammal Engineering College).
+
