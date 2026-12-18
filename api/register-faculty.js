@@ -54,7 +54,8 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
-  const expected = process.env.FACULTY_ACCESS_KEY || '';
+  // Trim: a pasted env value often carries a trailing space or newline.
+  const expected = (process.env.FACULTY_ACCESS_KEY || '').trim();
   if (
     expected.length < MIN_KEY_LENGTH ||
     COMPROMISED_KEY_DIGESTS.includes(sha256(expected).toString('hex')) ||
