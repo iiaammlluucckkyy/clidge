@@ -1,3 +1,5 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # CLIDGE — Production Handoff & Operations Manual
 
 > **Version:** 1.0.0 (Production-Ready)  
@@ -126,7 +128,7 @@ For client demonstrations, committee inspections, and accreditation audits, the 
 | **Department Head** | Dr. G. Kavita, Ph.D. (HOD) | `kavita.hod@clidge.edu.in` | `Teacher@123` | Department-wide event oversight, audit logs, faculty review |
 | **Student** | Lakshmanaraja Ramaraj | `lakshmanaraja@clidge.edu.in` | `Student@123` | Roll `731622CSR045`, join events, voluntary GPS telemetry, QR check-in/out |
 
-> **Administrative Provisioning Secret:** `CLIDGE-ADMIN-SECURE-2026`  
+> **Administrative Provisioning Secret:** `<set-in-your-hosting-settings>`  
 > Used by IT administrators to provision authorized faculty credentials without manual database edits.
 
 ---
@@ -140,7 +142,7 @@ For client demonstrations, committee inspections, and accreditation audits, the 
 | `VITE_FIREBASE_AUTH_DOMAIN` | **Yes** | Firebase Auth domain | `clidge.firebaseapp.com` |
 | `VITE_FIREBASE_PROJECT_ID` | **Yes** | Cloud Project ID | `clidge-smart-campus` |
 | `VITE_FLASK_API_URL` | **Yes** | Backend API base URL | `https://clidge-api.onrender.com/api` |
-| `VITE_ADMIN_PROVISION_SECRET` | **Yes** | Secret for faculty onboarding | `CLIDGE-ADMIN-SECURE-2026` |
+| `FACULTY_ACCESS_KEY` | **Yes** | Secret for faculty onboarding | `<set-in-your-hosting-settings>` |
 | `VITE_INSTITUTION_NAME` | Optional | White-label University Name | `Muthayammal Engineering College` |
 | `VITE_INSTITUTION_CODE` | Optional | Institutional Acronym | `MEC` |
 | `VITE_CAMPUS_DEPARTMENT` | Optional | Academic Department | `Department of Computer Science & Engineering` |

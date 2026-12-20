@@ -21,6 +21,7 @@ import { TRACKING } from '../../config/tracking';
 import { createCollegeZone, deleteCollegeZone } from '../../services/zoneService';
 import { WorldTileLayers, MapStyleSwitcher } from '../map/WorldMapLayerSwitcher';
 import Button from '../common/Button';
+import { escapeHtml, safeColor } from '../../utils/sanitize.js';
 
 const WORLD_CENTER = [20, 0];
 
@@ -60,13 +61,13 @@ const FlyToHelper = ({ target }) => {
 
 const createZoneIcon = (name, color = '#06b6d4', isDraft = false, isRedZone = false, isBoundary = false) => {
   const badgeIcon = isDraft ? '📌' : isRedZone ? '⛔' : isBoundary ? '🛡️' : '📍';
-  const resolvedColor = isRedZone ? '#e11d48' : isBoundary ? '#8b5cf6' : color;
+  const resolvedColor = isRedZone ? '#e11d48' : isBoundary ? '#8b5cf6' : safeColor(color);
   return L.divIcon({
     className: 'custom-zone-pin',
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
         <div style="background:${isDraft ? '#f59e0b' : isRedZone ? '#881337' : '#0f172a'};color:${isDraft ? '#ffffff' : '#ffffff'};border:1.5px solid ${resolvedColor};padding:3px 8px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.45);">
-          ${badgeIcon} ${isDraft ? 'New Zone' : name}
+          ${badgeIcon} ${isDraft ? 'New Zone' : escapeHtml(name)}
         </div>
         <div style="width:10px;height:10px;background:${resolvedColor};border:2px solid white;border-radius:50%;margin-top:2px;"></div>
       </div>
@@ -78,7 +79,7 @@ const createZoneIcon = (name, color = '#06b6d4', isDraft = false, isRedZone = fa
 const createVertexIcon = (idx, color = '#e11d48') =>
   L.divIcon({
     className: 'custom-vertex-pin',
-    html: `<div style="width:18px;height:18px;border-radius:9999px;background:${color};border:2px solid #fff;color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);box-shadow:0 2px 6px rgba(0,0,0,0.45);">${idx + 1}</div>`,
+    html: `<div style="width:18px;height:18px;border-radius:9999px;background:${safeColor(color, '#e11d48')};border:2px solid #fff;color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);box-shadow:0 2px 6px rgba(0,0,0,0.45);">${idx + 1}</div>`,
     iconSize: [18, 18]
   });
 

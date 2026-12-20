@@ -1,3 +1,5 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # CLIDGE Production Deployment Pre-Flight Checklist
 
 Use this checklist before taking CLIDGE live for student and faculty use.
@@ -34,7 +36,7 @@ Use this checklist before taking CLIDGE live for student and faculty use.
   | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Yes | `123456789012` |
   | `VITE_FIREBASE_APP_ID` | Yes | `1:123456789012:web:abcdef...` |
   | `VITE_FLASK_API_URL` | Optional | `https://clidge-backend.onrender.com/api` |
-  | `VITE_ADMIN_PROVISION_SECRET` | Yes | `CLIDGE-ADMIN-SECURE-2026` |
+  | `FACULTY_ACCESS_KEY` | Yes | `<set-in-your-hosting-settings>` |
 - [ ] Trigger deployment. Verify `https://your-app.vercel.app` loads cleanly and displays HTTP 200.
 
 ---

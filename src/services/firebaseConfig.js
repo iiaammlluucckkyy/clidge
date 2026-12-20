@@ -4,7 +4,7 @@
  * ============================================================================
  *
  * Security Note: The Faculty Access Key is NO LONGER stored in client code.
- * Faculty key verification runs server-side via /api/validate-faculty-key
+ * Faculty key verification runs server-side via /api/register-faculty
  * using the FACULTY_ACCESS_KEY environment variable on Vercel.
  * ============================================================================
  */
@@ -73,7 +73,8 @@ export const isFirebaseConfigured = () => {
   if (typeof globalThis !== 'undefined' && globalThis.__CLIDGE_FORCE_DEMO_MODE__) {
     return false;
   }
-  if (typeof window !== 'undefined') {
+  // ?localDemo=1 works on the dev server only, never on the published site.
+  if (typeof window !== 'undefined' && import.meta.env?.PROD !== true) {
     try {
       if (window.location?.search?.includes('localDemo=1')) {
         window.sessionStorage?.setItem('clidge_local_demo', '1');

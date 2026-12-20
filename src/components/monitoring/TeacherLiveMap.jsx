@@ -53,6 +53,7 @@ import AlertsPanel from './AlertsPanel';
 import StudentDetailModal from './StudentDetailModal';
 import SessionReportModal from './SessionReportModal';
 import Button from '../common/Button';
+import { escapeHtml, safeColor } from '../../utils/sanitize.js';
 
 const WORLD_CENTER = [20, 0];
 
@@ -73,14 +74,14 @@ const MapController = ({ target }) => {
 const createZoneIcon = (zone) => {
   const isRed = Boolean(zone.isRedZone);
   const isBoundary = Boolean(zone.isCampusBoundary || zone.zoneCategory === 'campus_boundary');
-  const col = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : (zone.color || '#38bdf8');
+  const col = isRed ? '#e11d48' : isBoundary ? '#8b5cf6' : safeColor(zone.color, '#38bdf8');
   const icon = isRed ? '⛔' : isBoundary ? '🛡️' : '📍';
   return L.divIcon({
     className: 'custom-zone-label',
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
         <div style="background:${isRed ? '#881337' : '#0f172a'};color:#fff;border:1.5px solid ${col};padding:2px 7px;border-radius:8px;font-size:9px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.45);">
-          ${icon} ${zone.name}
+          ${icon} ${escapeHtml(zone.name)}
         </div>
         <div style="width:7px;height:7px;background:${col};border:1.5px solid white;border-radius:50%;margin-top:1px;"></div>
       </div>

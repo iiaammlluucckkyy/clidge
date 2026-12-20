@@ -28,9 +28,10 @@ To guarantee academic integrity while preventing manipulation:
 
 ## 3. Data Retention & Deletion Policy
 
-- **Active Telemetry Records:** Coordinate pings are held in memory/cache for real-time radar rendering. Records older than 300 seconds are marked `OUTDATED` and never claimed as live.
-- **Official Attendance Logs:** Event attendance summaries (student roll number, name, event, timestamp, compliance status) are archived in Cloud Firestore for institutional semester auditing.
-- **Student Right to Erasure:** A student unregistering from an event immediately deletes active telemetry records associated with that session.
+- **What is stored:** live positions, location history trails, alerts, participant records and session reports are saved in Cloud Firestore.
+- **Retention:** nothing is deleted automatically.
+- **Erasure:** there is no in-app delete for location history. An administrator must delete a student's data in the Firebase Console on request.
+- **Third parties:** coordinates outside known campus zones are sent to OpenStreetMap Nominatim to look up an address. Map tiles come from the map provider.
 
 ---
 

@@ -1,5 +1,7 @@
+from functools import wraps
 from flask import Blueprint, request, jsonify, g, Response
-from app.utils.auth_middleware import require_auth
+from app.utils.auth_middleware import require_auth, same_college
+from app.services.location_service import get_event_record
 from app.services.attendance_service import (
     generate_event_qr_token,
     get_active_qr_token,
@@ -14,18 +16,37 @@ from app.services.attendance_service import (
 attendance_bp = Blueprint('attendance', __name__, url_prefix='/api')
 
 
+def college_guard(view):
+    """Refuse access to an event of another college. Use below @require_auth."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        body = request.get_json(silent=True)
+        event_id = kwargs.get('event_id')
+        if not event_id and isinstance(body, dict):
+            event_id = body.get('event_id') or body.get('eventId')
+        event = get_event_record(str(event_id)) if event_id else None
+        if event and not same_college(event):
+            return jsonify({"success": False, "error": "Access Denied: event belongs to another college."}), 403
+        return view(*args, **kwargs)
+    return wrapper
+
+
 @attendance_bp.route('/events/<event_id>/attendance/generate-qr', methods=['POST'])
 @require_auth
+@college_guard
 def generate_qr(event_id):
     """
     POST /api/events/<event_id>/attendance/generate-qr
     Teacher generates a cryptographically secure, time-bounded QR code for an event.
     """
     caller_uid = g.user_id
-    caller_role = g.current_user.get('role', 'teacher')
+    caller_role = g.current_user.get('role', 'student')
 
     data = request.get_json(silent=True) or {}
-    validity_minutes = int(data.get('validity_minutes', 60))
+    try:
+        validity_minutes = max(1, min(int(data.get('validity_minutes', 60)), 720))
+    except (TypeError, ValueError):
+        validity_minutes = 60
 
     success, result, status_code = generate_event_qr_token(
         event_id=event_id,
@@ -42,11 +63,15 @@ def generate_qr(event_id):
 
 @attendance_bp.route('/events/<event_id>/attendance/qr-token', methods=['GET'])
 @require_auth
+@college_guard
 def get_qr_token(event_id):
     """
     GET /api/events/<event_id>/attendance/qr-token
     Retrieves current active QR token for projection or verification.
     """
+    if g.current_user.get('role') not in ('teacher', 'admin'):
+        return jsonify({"success": False, "error": "Access Denied: faculty only."}), 403
+
     active_token = get_active_qr_token(event_id)
     if not active_token:
         return jsonify({
@@ -62,6 +87,7 @@ def get_qr_token(event_id):
 
 @attendance_bp.route('/attendance/check-in', methods=['POST'])
 @require_auth
+@college_guard
 def check_in():
     """
     POST /api/attendance/check-in
@@ -118,6 +144,7 @@ def check_in():
 
 @attendance_bp.route('/attendance/check-out', methods=['POST'])
 @require_auth
+@college_guard
 def check_out():
     """
     POST /api/attendance/check-out
@@ -203,6 +230,7 @@ def sync_offline():
 
 @attendance_bp.route('/events/<event_id>/attendance', methods=['GET'])
 @require_auth
+@college_guard
 def get_attendance_report(event_id):
     """
     GET /api/events/<event_id>/attendance
@@ -226,13 +254,14 @@ def get_attendance_report(event_id):
 
 @attendance_bp.route('/events/<event_id>/attendance/export-csv', methods=['GET'])
 @require_auth
+@college_guard
 def export_csv(event_id):
     """
     GET /api/events/<event_id>/attendance/export-csv
     Downloads formatted CSV attendance report.
     """
     caller_uid = g.user_id
-    caller_role = g.current_user.get('role', 'teacher')
+    caller_role = g.current_user.get('role', 'student')
 
     success, csv_data, status_code = generate_attendance_csv(
         event_id=event_id,

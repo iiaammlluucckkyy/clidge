@@ -34,56 +34,95 @@ service cloud.firestore {
       return sessionData(sessionCode).collegeCode;
     }
 
+    // ---- Field validation helpers ------------------------------------
+    function textOk(data, key, max) {
+      return !(key in data) || data[key] == null
+             || (data[key] is string && data[key].size() <= max);
+    }
+
+    function numberOk(data, key, min, max) {
+      return !(key in data) || data[key] == null
+             || (data[key] is number && data[key] >= min && data[key] <= max);
+    }
+
+    // A name written by a student must be the name on their own profile.
+    function ownName(data, key) {
+      return !(key in data) || data[key] == userProfile().name;
+    }
+
+    function unchanged(key) {
+      return request.resource.data.get(key, null) == resource.data.get(key, null);
+    }
+
     // ===============================================================
-    // 1. USERS: Read and write ONLY own profile; role & collegeCode cannot be escalated
+    // 1. USERS: clients may create STUDENT profiles only.
+    //    Faculty profiles are written by /api/register-faculty (Admin SDK).
     // ===============================================================
     match /users/{userId} {
       allow read: if isOwner(userId);
 
       allow create: if isOwner(userId)
                     && request.resource.data.uid == userId
-                    && request.resource.data.role in ['student', 'teacher']
-                    && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'role', 'collegeCode', 'createdAt']);
+                    && request.resource.data.role == 'student'
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'role', 'collegeCode', 'createdAt'])
+                    && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'role', 'collegeCode',
+                         'collegeName', 'collegeTimezone', 'registrationNumber', 'department', 'year', 'createdAt'])
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() > 0
+                    && textOk(request.resource.data, 'name', 80)
+                    && textOk(request.resource.data, 'collegeName', 120)
+                    && textOk(request.resource.data, 'registrationNumber', 40)
+                    && textOk(request.resource.data, 'department', 80)
+                    && textOk(request.resource.data, 'year', 40)
+                    && exists(/databases/$(database)/documents/colleges/$(request.resource.data.collegeCode));
 
-      allow update: if isOwner(userId)
-                    && request.resource.data.role == resource.data.role
-                    && request.resource.data.collegeCode == resource.data.collegeCode;
-
-      allow delete: if false;
+      allow update, delete: if false;
     }
 
     // ===============================================================
-    // 2. COLLEGES: Single-doc lookup allowed so student signup can verify 6-char code
+    // 2. COLLEGES: single-doc lookup so signup can verify a code.
+    //    Created only by the server.
     // ===============================================================
     match /colleges/{collegeCode} {
       allow get: if true;
-      allow list: if false;
+      allow list, create, delete: if false;
 
-      allow create: if isSignedIn()
-                    && request.resource.data.code == collegeCode
-                    && request.resource.data.createdBy == request.auth.uid
-                    && request.resource.data.keys().hasAll(['code', 'name', 'createdBy', 'createdAt']);
-
-      allow update: if isFaculty() && sameCollege(collegeCode);
-      allow delete: if false;
+      allow update: if isFaculty() && sameCollege(collegeCode)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'timezone'])
+                    && textOk(request.resource.data, 'name', 120)
+                    && textOk(request.resource.data, 'timezone', 60);
     }
 
     // ===============================================================
-    // 3. ZONES (Normal, Red Zones, Campus Boundary): Scoped strictly per college
+    // 3. ZONES
     // ===============================================================
+    function validZone(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 120
+             && (!('color' in data) || data.color.matches('^#[0-9a-fA-F]{6}$'))
+             && numberOk(data, 'latitude', -90, 90)
+             && numberOk(data, 'longitude', -180, 180)
+             && numberOk(data, 'radius', 0, 100000);
+    }
+
     match /zones/{zoneId} {
       allow read: if sameCollege(resource.data.collegeCode);
 
       allow create: if isFaculty()
                     && sameCollege(request.resource.data.collegeCode)
-                    && request.resource.data.keys().hasAll(['name', 'latitude', 'longitude', 'radius', 'collegeCode', 'createdBy']);
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.keys().hasAll(['name', 'latitude', 'longitude', 'radius', 'collegeCode', 'createdBy'])
+                    && validZone(request.resource.data);
 
-      allow update, delete: if isFaculty()
-                            && sameCollege(resource.data.collegeCode);
+      allow update: if isFaculty() && sameCollege(resource.data.collegeCode)
+                    && unchanged('collegeCode')
+                    && validZone(request.resource.data);
+
+      allow delete: if isFaculty() && sameCollege(resource.data.collegeCode);
     }
 
     // ===============================================================
-    // 4. EVENTS: Scoped strictly per college; only that college's faculty can create/delete
+    // 4. EVENTS
     // ===============================================================
     match /events/{eventId} {
       allow read: if sameCollege(resource.data.collegeCode);
@@ -91,18 +130,24 @@ service cloud.firestore {
       allow create: if isFaculty()
                     && sameCollege(request.resource.data.collegeCode)
                     && request.resource.data.teacherId == request.auth.uid
-                    && request.resource.data.keys().hasAll(['title', 'venue', 'date', 'description', 'collegeCode', 'teacherId']);
+                    && request.resource.data.keys().hasAll(['title', 'venue', 'date', 'description', 'collegeCode', 'teacherId'])
+                    && textOk(request.resource.data, 'title', 200)
+                    && textOk(request.resource.data, 'description', 5000);
 
-      allow update, delete: if isFaculty()
-                            && sameCollege(resource.data.collegeCode);
+      allow update: if isFaculty() && sameCollege(resource.data.collegeCode)
+                    && unchanged('collegeCode') && unchanged('teacherId')
+                    && textOk(request.resource.data, 'title', 200)
+                    && textOk(request.resource.data, 'description', 5000);
+
+      allow delete: if isFaculty() && sameCollege(resource.data.collegeCode);
     }
 
     // ===============================================================
-    // 5. LOCATION SESSIONS & REAL-TIME STUDENT LOCATIONS: Scoped strictly per college
+    // 5. LOCATION SESSIONS
     // ===============================================================
     match /sessions/{sessionCode} {
-      // Allow single-doc lookup by signed-in users so code availability checks and student joining work
-      allow get: if isSignedIn();
+      // resource == null lets faculty check that a new code is unused.
+      allow get: if hasProfile() && (resource == null || sameCollege(resource.data.collegeCode));
       allow list: if hasProfile() && sameCollege(resource.data.collegeCode);
 
       allow create: if isFaculty()
@@ -110,78 +155,140 @@ service cloud.firestore {
                     && request.resource.data.facultyUid == request.auth.uid
                     && request.resource.data.keys().hasAll(['sessionCode', 'collegeCode', 'facultyUid', 'active', 'createdAt']);
 
-      allow update, delete: if isFaculty()
-                            && sameCollege(resource.data.collegeCode);
+      allow update: if isFaculty() && sameCollege(resource.data.collegeCode)
+                    && unchanged('collegeCode') && unchanged('facultyUid');
+
+      allow delete: if isFaculty() && sameCollege(resource.data.collegeCode);
 
       match /locations/{studentUid} {
-        // Only the student themselves or faculty from the SAME college can view
         allow read: if sameCollege(sessionCollegeCode(sessionCode))
                     && (isOwner(studentUid) || isFaculty());
 
-        // Students can write ONLY their own location, ONLY into their own college's active session
         allow create, update: if isOwner(studentUid)
-                              && sameCollege(sessionCollegeCode(sessionCode))
-                              && request.resource.data.studentUid == request.auth.uid
-                              && request.resource.data.collegeCode == userProfile().collegeCode
-                              && sessionData(sessionCode).active == true;
+                    && sameCollege(sessionCollegeCode(sessionCode))
+                    && sessionData(sessionCode).active == true
+                    && request.resource.data.studentUid == request.auth.uid
+                    && request.resource.data.collegeCode == userProfile().collegeCode
+                    && request.resource.data.keys().hasOnly(['studentUid', 'name', 'email', 'regNumber',
+                         'department', 'year', 'collegeCode', 'latitude', 'longitude', 'accuracy',
+                         'lowAccuracyForZones', 'placeName', 'zoneName', 'zoneId', 'isInsideZone', 'isRedZone',
+                         'status', 'joinedAt', 'isSharing', 'updatedAt', 'updatedAtServer',
+                         'statusChangedAt', 'stoppedAt'])
+                    && ownName(request.resource.data, 'name')
+                    && numberOk(request.resource.data, 'latitude', -90, 90)
+                    && numberOk(request.resource.data, 'longitude', -180, 180)
+                    && numberOk(request.resource.data, 'accuracy', 0, 100000)
+                    && textOk(request.resource.data, 'placeName', 500)
+                    && textOk(request.resource.data, 'zoneName', 120)
+                    && textOk(request.resource.data, 'status', 30)
+                    && textOk(request.resource.data, 'regNumber', 40)
+                    && textOk(request.resource.data, 'department', 80)
+                    && textOk(request.resource.data, 'year', 40)
+                    && textOk(request.resource.data, 'email', 200);
 
         allow delete: if isOwner(studentUid) && sameCollege(sessionCollegeCode(sessionCode));
       }
 
-      // Alerts (red-zone breaches, offline, stopped, gps_off, left_campus)
       match /alerts/{alertId} {
         allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
-        allow create: if isSignedIn()
-                      && sameCollege(sessionCollegeCode(sessionCode))
-                      && (isFaculty() || request.resource.data.studentUid == request.auth.uid);
-        allow update: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+
+        allow create: if sameCollege(sessionCollegeCode(sessionCode))
+                    && request.resource.data.keys().hasOnly(['studentUid', 'studentName', 'rollNumber',
+                         'department', 'year', 'collegeCode', 'zoneId', 'zoneName', 'type', 'timestamp',
+                         'lat', 'lng', 'accuracy', 'durationMs', 'windowLabel', 'message',
+                         'acknowledged', 'createdAt', 'id'])
+                    && textOk(request.resource.data, 'message', 300)
+                    && textOk(request.resource.data, 'zoneName', 120)
+                    && textOk(request.resource.data, 'studentName', 80)
+                    && textOk(request.resource.data, 'rollNumber', 40)
+                    && (isFaculty()
+                        || (request.resource.data.studentUid == request.auth.uid
+                            && request.resource.data.studentName == userProfile().name
+                            && request.resource.data.acknowledged == false
+                            && sessionData(sessionCode).active == true
+                            && request.resource.data.type in ['enter', 'exit', 'possible_breach', 'still_inside',
+                                 'left_campus', 'gps_off', 'stopped', 'app_backgrounded']));
+
+        allow update: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode))
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acknowledged', 'acknowledgedAt']);
+
         allow delete: if false;
       }
 
-      // Participant join/leave/status lifecycle
       match /participants/{studentUid} {
         allow read: if (isFaculty() || isOwner(studentUid))
                     && sameCollege(sessionCollegeCode(sessionCode));
-        allow create, update: if (isOwner(studentUid) || isFaculty())
-                              && sameCollege(sessionCollegeCode(sessionCode));
+
+        allow create, update: if sameCollege(sessionCollegeCode(sessionCode))
+                    && request.resource.data.keys().hasOnly(['studentUid', 'name', 'email', 'rollNumber',
+                         'department', 'year', 'collegeCode', 'joinedAt', 'joinedAtServer', 'leftAt', 'status',
+                         'statusChanges', 'totalOfflineMs', 'disconnects', 'redZoneViolations',
+                         'allowedVisits', 'leftCampusEvents'])
+                    && (isFaculty()
+                        || (isOwner(studentUid)
+                            && ownName(request.resource.data, 'name')
+                            && request.resource.data.get('studentUid', studentUid) == studentUid
+                            && request.resource.data.get('collegeCode', userProfile().collegeCode) == userProfile().collegeCode
+                            && (!('statusChanges' in request.resource.data)
+                                || request.resource.data.statusChanges.size() <= 1000)));
+
         allow delete: if false;
       }
 
-      // Location history points (only owning student can append, only same-college faculty can read)
       match /history/{studentUid} {
         allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
+
         match /points/{pointId} {
           allow read: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
           allow create: if isOwner(studentUid)
                         && sameCollege(sessionCollegeCode(sessionCode))
-                        && sessionData(sessionCode).active == true;
+                        && sessionData(sessionCode).active == true
+                        && request.resource.data.keys().hasOnly(['lat', 'lng', 'accuracy', 'placeName', 'zone',
+                             'zoneId', 'isRedZone', 'isAllowedVisit', 'recordedAt', 'recordedAtServer'])
+                        && numberOk(request.resource.data, 'lat', -90, 90)
+                        && numberOk(request.resource.data, 'lng', -180, 180)
+                        && textOk(request.resource.data, 'placeName', 500)
+                        && textOk(request.resource.data, 'zone', 120);
           allow update, delete: if false;
         }
       }
 
-      // End-of-session summary report (sessions/{code}/report/summary)
       match /report/{docId} {
         allow read, write: if isFaculty() && sameCollege(sessionCollegeCode(sessionCode));
       }
     }
 
     // ===============================================================
-    // 6. EVENT PARTICIPANTS & ATTENDANCE (Optional event RSVP tracking)
+    // 6. EVENT PARTICIPANTS: a student sees only their own row.
     // ===============================================================
     match /eventParticipants/{participantId} {
-      allow read: if sameCollege(resource.data.collegeCode);
-      allow create: if isSignedIn()
+      allow read: if sameCollege(resource.data.collegeCode)
+                  && (isFaculty() || resource.data.studentId == request.auth.uid);
+
+      allow create: if hasProfile()
                     && request.resource.data.studentId == request.auth.uid
-                    && sameCollege(request.resource.data.collegeCode);
-      allow update: if isSignedIn() && sameCollege(resource.data.collegeCode)
-                    && (request.auth.uid == resource.data.studentId || isFaculty());
-      allow delete: if isSignedIn() && request.auth.uid == resource.data.studentId;
+                    && sameCollege(request.resource.data.collegeCode)
+                    && participantId == request.resource.data.eventId + '_' + request.auth.uid
+                    && get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.collegeCode == userProfile().collegeCode
+                    && request.resource.data.studentName == userProfile().name;
+
+      allow update: if sameCollege(resource.data.collegeCode)
+                    && unchanged('studentId') && unchanged('eventId') && unchanged('collegeCode')
+                    && (isFaculty()
+                        || (request.auth.uid == resource.data.studentId
+                            && request.resource.data.studentName == userProfile().name));
+
+      allow delete: if isOwner(resource.data.studentId);
     }
 
+    // ===============================================================
+    // 7. ATTENDANCE: written only by the backend (Admin SDK).
+    // ===============================================================
     match /attendanceRecords/{recordId} {
-      allow read: if isSignedIn() && (resource.data.studentId == request.auth.uid || (isFaculty() && sameCollege(resource.data.collegeCode)));
-      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
-      allow update, delete: if isFaculty() && sameCollege(resource.data.collegeCode);
+      allow read: if isSignedIn()
+                  && (resource.data.studentId == request.auth.uid
+                      || (isFaculty() && sameCollege(resource.data.collegeCode)));
+      allow write: if false;
     }
   }
 }

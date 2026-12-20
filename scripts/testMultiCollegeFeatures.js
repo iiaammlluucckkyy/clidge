@@ -26,6 +26,9 @@ import {
 } from '../src/services/sessionService.js';
 import { getCampusLandmark } from '../src/data/campusZones.js';
 
+// Dummy value for Node tests only. Real keys are never stored in the repository.
+process.env.FACULTY_ACCESS_KEY = 'TEST-ONLY-FACULTY-KEY';
+
 // Clean mock localStorage for isolated verification
 const store = new Map();
 globalThis.localStorage = {
@@ -72,7 +75,7 @@ async function run() {
     password: 'Password@123',
     role: 'teacher',
     collegeName: 'Muthayammal Engineering College',
-    facultyAccessKey: 'CLIDGE-ADMIN-SECURE-2026'
+    facultyAccessKey: 'TEST-ONLY-FACULTY-KEY'
   });
   assert(facA.role === 'teacher', 'Faculty role assigned');
   assert(typeof facA.collegeCode === 'string' && facA.collegeCode.length === 6, `6-char college code generated: ${facA.collegeCode}`);
@@ -137,7 +140,7 @@ async function run() {
     password: 'Password@123',
     role: 'teacher',
     collegeName: 'Tokyo Tech Institute',
-    facultyAccessKey: 'CLIDGE-ADMIN-SECURE-2026'
+    facultyAccessKey: 'TEST-ONLY-FACULTY-KEY'
   });
   const stdB = await registerAccount({
     name: 'Kenji',

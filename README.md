@@ -20,7 +20,7 @@
 5. **Off-Location & Signal-Lost Monitoring:** Tracks `LIVE` (<30s), `STALE` (30–60s), `OFFLINE` (>60s detected server/faculty-side), `STOPPED`, `GPS OFF`, `IN RED ZONE`, and `OUTSIDE CAMPUS` states, plus `visibilitychange` / `pagehide` warnings.
 6. **High-Scale Campus Map (100+ Students):** `leaflet.markercluster` clustering with in-place marker updates, summary counters, search by name/roll number, filters by status/department/year, full telemetry modal, and Google Maps links.
 7. **End-of-Session Full Reports & Replay:** Generates student location timelines (`09:02–09:40 Library → 09:41–09:55 Canteen RED ZONE`), interactive polyline playback with time slider, alerts log, **Session History** tab, and one-click **PDF** (`jsPDF` + `jspdf-autotable`) & **CSV/Excel** export.
-8. **Server-Side Faculty Key Protection:** Faculty signup keys are verified server-side via `/api/validate-faculty-key` using the `FACULTY_ACCESS_KEY` Vercel environment variable (never exposed in the client JS bundle).
+8. **Server-Side Faculty Key Protection:** Faculty accounts are created only by `/api/register-faculty`, which checks the `FACULTY_ACCESS_KEY` on the server. See [SECURITY.md](SECURITY.md) before deploying.
 
 ---
 
@@ -59,7 +59,8 @@ All tracking parameters live cleanly in [`src/config/tracking.js`](src/config/tr
 - Default grace period after allowed window ends: `5 min`
 
 ### Required Environment Variables (Vercel)
-- `FACULTY_ACCESS_KEY` — Secret key required for creating Faculty accounts (verified server-side in `api/validate-faculty-key.js`).
+- `FACULTY_ACCESS_KEY` — Secret key required for creating Faculty accounts (16+ characters, verified in `api/register-faculty.js`).
+- `FIREBASE_SERVICE_ACCOUNT_JSON` — Service account key used by the same function. Keep it secret.
 - Optional high-res satellite tiles: `VITE_MAPBOX_TOKEN` or `VITE_MAPTILER_KEY` (falls back to Esri World Imagery + Labels).
 
 ---

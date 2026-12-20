@@ -15,6 +15,7 @@ import { useEvents } from '../../context/EventContext';
 import { useAuth } from '../../context/AuthContext';
 import Badge from '../common/Badge';
 import Button from '../common/Button';
+import { csvCell } from '../../utils/sanitize.js';
 
 export const StudentRoster = ({ onSelectStudent }) => {
   const { currentUser } = useAuth();
@@ -70,7 +71,7 @@ export const StudentRoster = ({ onSelectStudent }) => {
     if (rosterStudents.length === 0) return;
     const headers = 'Name,Register Number,Department,Event,Zone,Status,Last Ping,Battery\n';
     const rows = rosterStudents.map(
-      s => `"${s.name}","${s.regNumber}","${s.department}","${s.eventName}","${s.zone}","${s.status}","${s.lastPing}","${s.battery}%"`
+      s => [s.name, s.regNumber, s.department, s.eventName, s.zone, s.status, s.lastPing, `${s.battery}%`].map(csvCell).join(',')
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);

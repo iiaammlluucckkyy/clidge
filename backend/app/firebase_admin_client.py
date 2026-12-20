@@ -74,47 +74,27 @@ def verify_firebase_token(id_token: str):
 
     init_firebase_admin()
 
-    # 1. First attempt live Firebase Admin SDK verification
     try:
-        decoded_token = auth.verify_id_token(id_token)
-        return decoded_token
+        return auth.verify_id_token(id_token)
     except Exception as live_err:
-        # 2. Check for development / test token support
-        # Allows robust testing without requiring active internet roundtrip for mock users
-        if Config.FLASK_ENV == 'development' or Config.TESTING or os.getenv('ALLOW_DEV_TOKENS', 'True').lower() == 'true':
-            # Handle simulated or encoded dev tokens (e.g. dev-token-<uid>, or JWT payload)
-            if id_token.startswith("dev-token-") or id_token.startswith("mock-token-"):
-                uid = id_token.replace("dev-token-", "").replace("mock-token-", "")
-                role = "teacher" if (uid.startswith("fac-") or "teacher" in uid) else "student"
-                return {
-                    "uid": uid,
-                    "user_id": uid,
-                    "role": role,
-                    "email": f"{uid}@muthayammal.edu.in",
-                    "auth_time": 1700000000,
-                    "iss": "https://securetoken.google.com/clidge-demo",
-                    "aud": Config.FIREBASE_PROJECT_ID,
-                    "sub": uid
-                }
-            # Attempt to decode base64 payload if it's a test token with claims
-            try:
-                parts = id_token.split(".")
-                if len(parts) == 3:
-                    import base64
-                    payload_b64 = parts[1]
-                    # pad base64
-                    payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
-                    payload_json = base64.b64decode(payload_b64).decode("utf-8")
-                    claims = json.loads(payload_json)
-                    if "user_id" in claims and "uid" not in claims:
-                        claims["uid"] = claims["user_id"]
-                    if "uid" in claims:
-                        return claims
-            except Exception:
-                pass
+        # Dev tokens exist only for local testing. They need an explicit opt-in
+        # and are never accepted in production.
+        if Config.dev_tokens_allowed() and id_token.startswith(("dev-token-", "mock-token-")):
+            uid = id_token.replace("dev-token-", "").replace("mock-token-", "")
+            role = "teacher" if (uid.startswith("fac-") or "teacher" in uid) else "student"
+            return {"uid": uid, "user_id": uid, "role": role, "email": f"{uid}@example.test", "dev_token": True}
 
         logger.warning(f"Token verification failed: {live_err}")
         raise ValueError("Invalid or expired authentication token")
+
+
+def load_user_profile(uid: str) -> dict:
+    """Role and college come from the server-side profile, never from the request."""
+    db = get_firestore_db()
+    if db is None:
+        return {}
+    snap = db.collection('users').document(uid).get()
+    return snap.to_dict() if snap.exists else {}
 
 
 def get_firestore_db():

@@ -1,15 +1,17 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # CLIDGE Administrator & Coordinator Operational Guide
 
 This document defines administrative procedures, security configurations, and event management operations for the **CLIDGE** platform.
 
 ---
 
-## 1. Administrative Authorization Secret (`VITE_ADMIN_PROVISION_SECRET`)
+## 1. Administrative Authorization Secret (`FACULTY_ACCESS_KEY`)
 
 To prevent unauthorized users from creating faculty accounts with elevated monitoring privileges, CLIDGE protects teacher creation behind a trusted administrative secret.
 
-- **Default Key:** `CLIDGE-ADMIN-SECURE-2026`
-- **Location:** Configured in root `.env` (and Vercel environment variables as `VITE_ADMIN_PROVISION_SECRET`).
+- **Default Key:** `<set-in-your-hosting-settings>`
+- **Location:** Configured in root `.env` (and Vercel environment variables as `FACULTY_ACCESS_KEY`).
 - **Best Practice:** Change this value in production before granting portal access to staff.
 
 ---
@@ -24,7 +26,7 @@ To prevent unauthorized users from creating faculty accounts with elevated monit
    - **Employee Code / Reg:** `FAC-CSE-015`
    - **Department:** `Computer Science and Engineering`
    - **Designation:** `Assistant Professor & Event Coordinator`
-   - **Administrative Secret Key:** `CLIDGE-ADMIN-SECURE-2026`
+   - **Administrative Secret Key:** `<set-in-your-hosting-settings>`
 4. Click **Provision Teacher Account**. The account is instantly authorized and pre-filled into the login form.
 
 ---

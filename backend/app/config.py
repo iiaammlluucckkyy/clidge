@@ -33,3 +33,10 @@ class Config:
     
     # Test / Demo mode toggle
     TESTING = os.getenv('TESTING', 'False').lower() in ('true', '1')
+
+    # Request bodies larger than this are rejected
+    MAX_CONTENT_LENGTH = 64 * 1024
+
+    @classmethod
+    def dev_tokens_allowed(cls) -> bool:
+        return cls.FLASK_ENV != 'production' and os.getenv('ALLOW_DEV_TOKENS', 'False').lower() == 'true'

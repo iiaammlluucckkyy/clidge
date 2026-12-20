@@ -250,6 +250,14 @@ class OfflineStorageService {
     }
   }
 
+  /** Removes cached history on logout. Unsent scans stay queued for their owner. */
+  async clearCachedAttendance() {
+    try {
+      const db = await this.getDb();
+      db.transaction(STORES.CACHED_ATTENDANCE, 'readwrite').objectStore(STORES.CACHED_ATTENDANCE).clear();
+    } catch {}
+  }
+
   /**
    * Clears all stores (e.g., on logout).
    */

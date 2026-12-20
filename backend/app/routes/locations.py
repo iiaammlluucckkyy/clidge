@@ -1,7 +1,7 @@
 import datetime
 from flask import Blueprint, request, jsonify, g
-from app.utils.auth_middleware import require_auth
-from app.services.location_service import record_student_location, get_event_locations
+from app.utils.auth_middleware import require_auth, same_college
+from app.services.location_service import record_student_location, get_event_locations, get_event_record
 
 locations_bp = Blueprint('locations', __name__, url_prefix='/api')
 
@@ -61,6 +61,10 @@ def submit_location():
             "error": "Forbidden: Request body student ID does not match authenticated token identity."
         }), 403
 
+    event = get_event_record(str(event_id))
+    if event and not same_college(event):
+        return jsonify({"success": False, "error": "Access Denied: event belongs to another college."}), 403
+
     success, result, status_code = record_student_location(
         event_id=event_id,
         student_id=verified_student_id,
@@ -93,6 +97,10 @@ def get_event_student_locations(event_id):
     """
     caller_uid = g.user_id
     caller_role = g.current_user.get('role', 'student')
+
+    event = get_event_record(event_id)
+    if event and not same_college(event):
+        return jsonify({"success": False, "error": "Access Denied: event belongs to another college."}), 403
 
     success, result, status_code = get_event_locations(
         event_id=event_id,

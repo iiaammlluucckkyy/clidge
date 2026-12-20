@@ -1,3 +1,5 @@
+> **Outdated:** faculty signup has changed. Follow [SECURITY.md](../SECURITY.md). Never put secrets in `VITE_` variables or in this repository.
+
 # CLIDGE Production Deployment Guide
 
 > **Target Platforms:** Vercel (Frontend SPA) & Render (Flask Backend)  
@@ -75,7 +77,7 @@ In the **Environment Variables** panel, add the following:
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Your Firebase Messaging Sender ID |
 | `VITE_FIREBASE_APP_ID` | Your Firebase Web App ID |
 | `VITE_FLASK_API_URL` | Your Render Backend URL: `https://clidge-api.onrender.com/api` |
-| `VITE_ADMIN_PROVISION_SECRET` | Secret key for faculty creation |
+| `FACULTY_ACCESS_KEY` | Secret key for faculty creation |
 
 4. Click **Deploy**. Vercel will build and assign an HTTPS URL (e.g., `https://clidge.vercel.app`).
 

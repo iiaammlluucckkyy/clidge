@@ -11,6 +11,9 @@ import {
   sendVerificationEmail
 } from './src/services/authService.js';
 
+// Dummy value for Node tests only. Real keys are never stored in the repository.
+process.env.FACULTY_ACCESS_KEY = 'TEST-ONLY-FACULTY-KEY';
+
 // Setup mock browser localStorage for headless Node test environment
 if (typeof localStorage === 'undefined') {
   const storage = {};
@@ -163,7 +166,7 @@ const runTests = async () => {
       registrationNumber: 'FAC-MEC-IT-001',
       department: 'Information Technology',
       designation: 'Professor & Head of Department',
-      adminSecret: 'MEC-CSE-ADMIN-SECURE-2026'
+      adminSecret: 'TEST-ONLY-FACULTY-KEY'
     });
     assert(newTeacher.role === 'teacher', 'Authorized admin successfully provisioned new faculty account');
   } catch (err) {
