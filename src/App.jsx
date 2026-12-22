@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
@@ -12,6 +12,15 @@ const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard'));
 const EventManagementPage = lazy(() => import('./pages/EventManagementPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 
+// Start every page at the top when the route changes
+const ScrollToTop = () => {
+  const { pathname, search } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname, search]);
+  return null;
+};
+
 // Clean fallback loader for seamless route transitions
 const RouteLoader = () => (
   <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
@@ -23,11 +32,22 @@ const RouteLoader = () => (
 export function App() {
   return (
     <Suspense fallback={<RouteLoader />}>
+      <ScrollToTop />
       <Routes>
         {/* 1. Public Routes */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route
+          path="/join"
+          element={
+            <Navigate
+              to="/login"
+              replace
+              state={{ notice: 'Please sign in (or create a student account) first, then enter your session code on your dashboard.' }}
+            />
+          }
+        />
 
         {/* 2. Protected Authenticated Routes */}
         <Route
