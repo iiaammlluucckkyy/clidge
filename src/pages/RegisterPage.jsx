@@ -347,7 +347,7 @@ export const RegisterPage = () => {
                       <input
                         type="text"
                         required
-                        maxLength={8}
+                        maxLength={6}
                         placeholder="e.g. X7K9P2"
                         value={formData.collegeCode}
                         onChange={(e) => setFormData({ ...formData, collegeCode: e.target.value.toUpperCase() })}
@@ -447,6 +447,7 @@ export const RegisterPage = () => {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
                   >
                     {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
