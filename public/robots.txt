@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /student-dashboard
+Disallow: /teacher-dashboard
+Disallow: /profile
+Disallow: /events
+
+Sitemap: https://clidge.vercel.app/sitemap.xml
