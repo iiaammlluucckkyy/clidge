@@ -22,7 +22,11 @@ import {
 
 const LocationContext = createContext();
 
-const WRITE_MIN_INTERVAL_MS = 3500;
+// Firestore free-tier friendly: one location write per student every 10 s (LIVE < 30 s, breach rule 20 s still holds).
+const WRITE_MIN_INTERVAL_MS = 10000;
+// Only bypass the interval for a real jump (not GPS jitter), and never faster than every 3 s.
+const WRITE_FAST_MOVE_METERS = 40;
+const WRITE_FAST_MIN_INTERVAL_MS = 3000;
 
 export const LocationProvider = ({ children }) => {
   const { currentUser, collegeTimezone } = useAuth();
@@ -458,7 +462,7 @@ export const LocationProvider = ({ children }) => {
             )
           : 999;
 
-        if (elapsed >= WRITE_MIN_INTERVAL_MS || moved >= 8) {
+        if (elapsed >= WRITE_MIN_INTERVAL_MS || (moved >= WRITE_FAST_MOVE_METERS && elapsed >= WRITE_FAST_MIN_INTERVAL_MS)) {
           lastWriteAtRef.current = Date.now();
           lastWrittenCoordsRef.current = { lat: latitude, lng: longitude };
           try {
