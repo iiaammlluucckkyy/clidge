@@ -5,6 +5,7 @@
  * strictly scoped per collegeCode across real phones via Cloud Firestore.
  */
 
+import { resilientSnapshot } from './resilientSnapshot.js';
 import {
   collection,
   doc,
@@ -274,7 +275,7 @@ export const subscribeCollegeSessions = (collegeCode, callback) => {
       where('collegeCode', '==', collegeCode),
       where('active', '==', true)
     );
-    return onSnapshot(
+    return resilientSnapshot(
       q,
       (snap) => {
         const list = snap.docs.map(d => {
@@ -288,11 +289,11 @@ export const subscribeCollegeSessions = (collegeCode, callback) => {
         list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
         callback(list);
       },
-      (err) => {
-        console.warn('Sessions listener error:', err.message);
+      () => {
         const all = Object.values(readLocalSessions()).filter(s => s.collegeCode === collegeCode && s.active);
         callback(all);
-      }
+      },
+      { label: 'Sessions listener' }
     );
   }
 
@@ -332,7 +333,7 @@ export const subscribeSingleSession = (sessionCode, callback) => {
   const cleanCode = sessionCode.trim().toUpperCase();
 
   if (isLiveFirebase()) {
-    return onSnapshot(
+    return resilientSnapshot(
       doc(db, 'sessions', cleanCode),
       (snap) => {
         if (!snap.exists()) {
@@ -346,7 +347,8 @@ export const subscribeSingleSession = (sessionCode, callback) => {
           createdAt: data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : data.createdAt
         });
       },
-      () => callback(null)
+      () => callback(null),
+      { label: 'Session listener' }
     );
   }
 
@@ -517,7 +519,7 @@ export const subscribeSessionStudentLocations = (sessionCode, callback) => {
 
   if (isLiveFirebase()) {
     const colRef = collection(db, 'sessions', cleanCode, 'locations');
-    return onSnapshot(
+    return resilientSnapshot(
       colRef,
       (snap) => {
         const list = snap.docs.map(d => {
@@ -533,11 +535,11 @@ export const subscribeSessionStudentLocations = (sessionCode, callback) => {
         });
         callback(list);
       },
-      (err) => {
-        console.warn('Session locations listener error:', err.message);
+      () => {
         const all = readLocalLocations();
         callback(Object.values(all[cleanCode] || {}));
-      }
+      },
+      { label: 'Session locations listener' }
     );
   }
 

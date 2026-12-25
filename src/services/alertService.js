@@ -5,6 +5,7 @@
  * Strictly college-scoped; only faculty of that college can read/acknowledge.
  */
 
+import { resilientSnapshot } from './resilientSnapshot.js';
 import {
   collection,
   doc,
@@ -166,17 +167,15 @@ export const subscribeSessionAlerts = (sessionCode, callback) => {
       collection(db, 'sessions', cleanCode, 'alerts'),
       orderBy('createdAt', 'desc')
     );
-    return onSnapshot(
+    return resilientSnapshot(
       q,
       snap => callback(snap.docs.map(d => ({
         id: d.id,
         ...d.data(),
         createdAt: d.data().createdAt?.toDate ? d.data().createdAt.toDate().toISOString() : d.data().createdAt
       }))),
-      err => {
-        console.warn('Alerts listener:', err.message);
-        callback(readLocalAlerts(cleanCode));
-      }
+      () => callback(readLocalAlerts(cleanCode)),
+      { label: 'Alerts listener' }
     );
   }
 
