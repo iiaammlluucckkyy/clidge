@@ -257,7 +257,8 @@ export const StudentLiveLocationMap = () => {
           <p className="font-bold text-navy-950 dark:text-white">Consent-First Privacy Notice</p>
           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
             Your GPS coordinates, accuracy, and matched zone are shared with your college faculty{' '}
-            <strong>only after you tap Start sharing</strong>. Visits to restricted Red Zones, leaving campus boundaries, and tapping Stop sharing are logged and reported to the active session&apos;s faculty. You can stop sharing at any time.
+            <strong>only after you tap Start sharing</strong>. Visits to restricted Red Zones, leaving campus boundaries, and tapping Stop sharing are logged and reported to the active session&apos;s faculty. You can stop sharing at any time.{' '}
+            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="font-bold text-cyan-700 dark:text-cyan-300 underline">Read the full Privacy Notice</a>.
           </p>
         </div>
       </div>

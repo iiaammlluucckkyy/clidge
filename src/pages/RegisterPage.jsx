@@ -50,6 +50,7 @@ export const RegisterPage = () => {
   const detectedTz = getDefaultBrowserTimezone();
 
   const [role, setRole] = useState(initialRole);
+  const [consent, setConsent] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -105,6 +106,15 @@ export const RegisterPage = () => {
       return;
     }
 
+    if (!consent) {
+      setErrorMessage(
+        role === 'student'
+          ? 'Please tick the box to confirm you have read the Privacy Notice and that you are 18 or older (or your college has parent consent).'
+          : 'Please tick the box to confirm you have read the Privacy Notice.'
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const user = await registerAccount({
@@ -118,7 +128,8 @@ export const RegisterPage = () => {
         registrationNumber: formData.registrationNumber,
         department: formData.department || 'General',
         year: formData.year || 'Student',
-        timezone: formData.timezone || detectedTz
+        timezone: formData.timezone || detectedTz,
+        consentAccepted: consent
       });
 
       const sessionSuffix = sessionParam ? `?session=${encodeURIComponent(sessionParam)}` : '';
@@ -473,6 +484,23 @@ export const RegisterPage = () => {
                 </div>
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-cyan-600 shrink-0"
+              />
+              <span>
+                I have read the{' '}
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-bold text-cyan-600 dark:text-cyan-400 underline">
+                  Privacy Notice
+                </Link>{' '}
+                and agree to share my details and, only when I tap Start sharing, my live location with faculty of my
+                college.{role === 'student' && ' I am 18 or older, or my college has my parent or guardian\'s permission.'}
+              </span>
+            </label>
 
             <Button
               type="submit"

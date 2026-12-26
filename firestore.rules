@@ -67,7 +67,11 @@ service cloud.firestore {
                     && request.resource.data.email == request.auth.token.email
                     && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'role', 'collegeCode', 'createdAt'])
                     && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'role', 'collegeCode',
-                         'collegeName', 'collegeTimezone', 'registrationNumber', 'department', 'year', 'createdAt'])
+                         'collegeName', 'collegeTimezone', 'registrationNumber', 'department', 'year', 'createdAt',
+                         'consentAcceptedAt', 'consentNoticeVersion', 'ageConfirmed'])
+                    && (!('consentAcceptedAt' in request.resource.data) || request.resource.data.consentAcceptedAt == request.time)
+                    && (!('consentNoticeVersion' in request.resource.data) || textOk(request.resource.data, 'consentNoticeVersion', 20))
+                    && (!('ageConfirmed' in request.resource.data) || request.resource.data.ageConfirmed == true)
                     && request.resource.data.name is string
                     && request.resource.data.name.size() > 0
                     && textOk(request.resource.data, 'name', 80)

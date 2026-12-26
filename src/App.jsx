@@ -7,6 +7,7 @@ import ProtectedRoute from './components/common/ProtectedRoute';
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
 const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard'));
 const EventManagementPage = lazy(() => import('./pages/EventManagementPage'));
@@ -38,6 +39,7 @@ export function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route
           path="/join"
           element={

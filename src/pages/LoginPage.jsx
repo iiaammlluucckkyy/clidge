@@ -248,7 +248,8 @@ export const LoginPage = () => {
       </div>
 
       <footer className="py-4 text-center text-xs text-slate-400">
-        CLIDGE • Smart Campus Location & Events
+        CLIDGE • Smart Campus Location & Events •{' '}
+        <Link to="/privacy" className="underline hover:text-cyan-500">Privacy Notice</Link>
       </footer>
 
       <Modal

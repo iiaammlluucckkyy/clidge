@@ -1,3 +1,4 @@
+import { PRIVACY_NOTICE_VERSION } from '../config/privacy.js';
 import { initializeApp, getApps } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
@@ -353,7 +354,8 @@ export const registerAccount = async ({
   registrationNumber = '',
   department = 'General',
   year = 'Student',
-  timezone = ''
+  timezone = '',
+  consentAccepted = false
 }) => {
   const normalizedRole = role === 'faculty' || role === 'teacher' ? 'teacher' : 'student';
 
@@ -440,6 +442,13 @@ export const registerAccount = async ({
           registrationNumber: (registrationNumber || '').trim().toUpperCase(),
           department: (department || 'General').trim(),
           year: (year || 'Student').trim(),
+          ...(consentAccepted
+            ? {
+                consentAcceptedAt: serverTimestamp(),
+                consentNoticeVersion: PRIVACY_NOTICE_VERSION,
+                ageConfirmed: true
+              }
+            : {}),
           createdAt: serverTimestamp()
         });
       }
@@ -478,6 +487,9 @@ export const registerAccount = async ({
     registrationNumber: (registrationNumber || '').trim().toUpperCase(),
     department: (department || 'General').trim(),
     year: normalizedRole === 'teacher' ? 'Faculty' : (year || 'Student').trim(),
+    ...(consentAccepted
+      ? { consentAcceptedAt: createdAtIso, consentNoticeVersion: PRIVACY_NOTICE_VERSION, ageConfirmed: true }
+      : {}),
     createdAt: createdAtIso
   };
 
