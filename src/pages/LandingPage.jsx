@@ -236,6 +236,10 @@ export const LandingPage = () => {
           </p>
         </div>
       </section>
+
+      <p className="text-center text-xs text-slate-500 dark:text-slate-400 pb-6">
+        <Link to="/privacy" className="underline hover:text-cyan-600">Privacy Notice</Link>
+      </p>
     </div>
   );
 };
