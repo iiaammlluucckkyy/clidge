@@ -241,7 +241,7 @@ export const StudentLiveLocationMap = () => {
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              <strong>Keep this page open</strong> while sharing — switching apps or locking your screen pauses GPS updates and notifies faculty.
+              <strong>Keep this page open</strong> while sharing. Your screen stays awake while you share (plug in your charger for long sessions). Switching apps or locking the phone pauses GPS updates and notifies faculty.
             </span>
           </div>
           <button type="button" onClick={() => setBackgroundWarning(false)} className="font-bold text-amber-700">

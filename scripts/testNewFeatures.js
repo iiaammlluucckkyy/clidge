@@ -326,7 +326,16 @@ async function run() {
     timezone: fac1.collegeTimezone,
     sessionMaxAccuracy: 50
   });
-  assert(eval1.events.length === 0 && eval2.events.some(e => e.type === 'enter'), 'Faculty-side evaluator triggers enter on 2nd fix inside red zone');
+  assert(eval1.events.length === 0 && eval2.events.length === 0, 'Faculty-side evaluator waits: no alert on the 2nd fix inside red zone');
+  const eval3 = evaluateStudentFixAgainstZones({
+    student: { studentUid: 'std-a', latitude: 11.445, longitude: 78.226, accuracy: 8, updatedAt: new Date(t0 + 10000).toISOString() },
+    zones: [rz1],
+    trackersMap: tMap,
+    boundaryTrackersMap: bMap,
+    timezone: fac1.collegeTimezone,
+    sessionMaxAccuracy: 50
+  });
+  assert(eval3.events.some(e => e.type === 'enter'), 'Faculty-side evaluator triggers enter on 3rd fix inside red zone');
 
   // Verify alert CRUD & acknowledge
   const createdAl = await createAlert(sess1.sessionCode, {
