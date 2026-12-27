@@ -25,11 +25,13 @@ export const TRACKING = {
   SIGNAL_LOST_SECONDS: 60,             // Faculty alert when no update for > 60 s
 
   // Red-zone breach & campus boundary detection (Features 1, 2, 3)
-  BREACH_CONSECUTIVE_FIXES: 2,         // Inside for >= N consecutive accepted fixes
-  BREACH_MIN_DURATION_MS: 20_000,      // OR inside for >= 20 s
+  BREACH_CONSECUTIVE_FIXES: 3,         // Inside for >= N consecutive accepted fixes
+  BREACH_MIN_DURATION_MS: 30_000,      // OR inside for >= 30 s (writes arrive about every 10 s)
   BREACH_ACCURACY_INSIDE_RATIO: 0.5,   // If < 50% of accuracy circle is inside zone -> possible_breach
   GRACE_PERIOD_MINUTES: 5,             // Default grace period after allowed time window ends
-  CAMPUS_EXIT_CONSECUTIVE_FIXES: 2,    // Outside campus boundary for N fixes -> left_campus alert
+  CAMPUS_EXIT_CONSECUTIVE_FIXES: 3,    // Outside campus boundary for N fixes -> left_campus alert
+  CAMPUS_EXIT_MIN_DURATION_MS: 30_000, // ...and for at least this long (when fixes carry timestamps)
+  CAMPUS_BOUNDARY_MAX_ACCURACY_METERS: 100, // Fixes less accurate than this say nothing about leaving campus
   APP_BACKGROUND_WARNING: true,        // Warn student when tab hidden / screen sleeps
 
   // Map zoom (Feature 7)

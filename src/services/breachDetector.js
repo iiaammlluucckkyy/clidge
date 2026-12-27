@@ -306,7 +306,10 @@ export const createBreachTracker = (zone, options = {}) => {
  */
 export const createCampusBoundaryTracker = (boundaryZone, options = {}) => {
   const minOutsideFixes = options.consecutiveOutsideFixes ?? TRACKING.CAMPUS_EXIT_CONSECUTIVE_FIXES;
+  const minOutsideMs = options.minOutsideDurationMs ?? TRACKING.CAMPUS_EXIT_MIN_DURATION_MS;
+  const maxAccuracy = options.maxAccuracyMeters ?? TRACKING.CAMPUS_BOUNDARY_MAX_ACCURACY_METERS;
   let consecutiveOutside = 0;
+  let firstOutsideAt = null;
   let hasAlertedOutside = false;
 
   return {
@@ -314,16 +317,29 @@ export const createCampusBoundaryTracker = (boundaryZone, options = {}) => {
       if (!boundaryZone || !Array.isArray(boundaryZone.polygonPoints) || boundaryZone.polygonPoints.length < 3) {
         return null;
       }
-      const { lat, lng, accuracy } = fix;
+      const { lat, lng, accuracy, timestamp } = fix;
+      const acc = Number(accuracy) || 0;
+      const now = timestamp == null ? null : (typeof timestamp === 'number' ? timestamp : new Date(timestamp).getTime());
+
+      // A very imprecise fix cannot say whether the student left campus: ignore it.
+      if (acc > maxAccuracy) return null;
+
       const inside = isPointInPolygon(lat, lng, boundaryZone.polygonPoints);
       if (!inside) {
+        // Only count it when the whole accuracy circle is outside the boundary.
+        const edgeDist = distanceToPolygonEdgeMeters(lat, lng, boundaryZone.polygonPoints);
+        if (acc > 0 && edgeDist !== null && edgeDist < acc) return null;
+
         consecutiveOutside++;
-        if (!hasAlertedOutside && consecutiveOutside >= minOutsideFixes) {
+        if (firstOutsideAt == null && now != null) firstOutsideAt = now;
+        const longEnough = now == null || firstOutsideAt == null || now - firstOutsideAt >= minOutsideMs;
+        if (!hasAlertedOutside && consecutiveOutside >= minOutsideFixes && longEnough) {
           hasAlertedOutside = true;
           return { type: 'left_campus', zoneName: boundaryZone.name, lat, lng, accuracy };
         }
       } else {
         consecutiveOutside = 0;
+        firstOutsideAt = null;
         hasAlertedOutside = false;
       }
       return null;
@@ -333,6 +349,7 @@ export const createCampusBoundaryTracker = (boundaryZone, options = {}) => {
     },
     reset() {
       consecutiveOutside = 0;
+      firstOutsideAt = null;
       hasAlertedOutside = false;
     }
   };
@@ -400,7 +417,8 @@ export const evaluateStudentFixAgainstZones = ({
     const bEv = bTracker.update({
       lat: Number(student.latitude),
       lng: Number(student.longitude),
-      accuracy: Number(student.accuracy || 0)
+      accuracy: Number(student.accuracy || 0),
+      timestamp: fixTimestamp
     });
     outsideCampus = bTracker.isOutsideCampus();
     if (bEv) {

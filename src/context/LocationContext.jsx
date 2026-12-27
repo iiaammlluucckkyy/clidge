@@ -190,6 +190,39 @@ export const LocationProvider = ({ children }) => {
     };
   }, []);
 
+  // Keep the screen awake while sharing, so the browser does not pause GPS when the phone sleeps.
+  // (It cannot help if the student locks the phone or switches apps.)
+  useEffect(() => {
+    if (!isSharing || typeof navigator === 'undefined' || !navigator.wakeLock) return undefined;
+    let lock = null;
+    let cancelled = false;
+
+    const acquire = async () => {
+      try {
+        if (document.visibilityState !== 'visible') return;
+        const next = await navigator.wakeLock.request('screen');
+        if (cancelled) {
+          next.release().catch(() => {});
+        } else {
+          lock = next;
+        }
+      } catch {
+        /* not supported or refused: carry on without it */
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') acquire();
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      if (lock) lock.release().catch(() => {});
+    };
+  }, [isSharing]);
+
   // Monitor staleness for current user's own indicator (30s LIVE threshold)
   useEffect(() => {
     const timer = setInterval(() => {
