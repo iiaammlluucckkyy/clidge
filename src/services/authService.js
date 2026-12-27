@@ -6,6 +6,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   updateProfile,
   sendPasswordResetEmail,
   sendEmailVerification,
@@ -655,6 +657,46 @@ export const loginUser = async ({ email, password, requiredRole }) => {
 
   localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userProfile));
   return userProfile;
+};
+
+/**
+ * STUDENT: delete my account and data. Live mode re-checks the password, then the server
+ * (api/delete-account) removes the student's data and sign-in account.
+ */
+export const deleteMyAccount = async ({ password }) => {
+  if (!password) throw new Error('Please enter your password to confirm.');
+
+  if (isLiveFirebase()) {
+    const user = auth.currentUser;
+    if (!user?.email) throw new Error('Please sign in again, then try once more.');
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } catch {
+      throw new Error('That password is not correct.');
+    }
+    const token = await user.getIdToken(true);
+    const resp = await fetch('/api/delete-account', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || 'Could not delete the account. Please try again.');
+    }
+    await signOut(auth).catch(() => {});
+  } else {
+    const me = getPersistedSession();
+    if (me?.email) {
+      const remaining = getLocalUsers().filter(u => u.email?.toLowerCase() !== me.email.toLowerCase());
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(remaining));
+    }
+  }
+
+  localStorage.removeItem(LOCAL_SESSION_KEY);
+  localStorage.removeItem('clidge_current_session_v4');
+  localStorage.removeItem('clidge_current_session_v2');
+  CACHED_DATA_KEYS.forEach(key => localStorage.removeItem(key));
+  await offlineStorage.clearCachedAttendance().catch(() => {});
 };
 
 export const logoutUser = async () => {

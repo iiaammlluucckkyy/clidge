@@ -14,14 +14,32 @@ import { useLocation } from '../context/LocationContext';
 import Button from '../components/common/Button';
 
 export const ProfilePage = () => {
-  const { currentRole, currentUser, logout } = useAuth();
+  const { currentRole, currentUser, logout, deleteAccount } = useAuth();
   const { isSharing, stopSharing } = useLocation();
   const navigate = useNavigate();
   const [copiedCode, setCopiedCode] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const handleLogout = async () => {
     await logout();
     navigate('/login');
+  };
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      if (isSharing) await stopSharing();
+      await deleteAccount(deletePassword);
+      navigate('/');
+    } catch (err) {
+      setDeleteError(err.message || 'Could not delete the account. Please try again.');
+      setDeleting(false);
+    }
   };
 
   const handleCopyCode = () => {
@@ -122,6 +140,50 @@ export const ProfilePage = () => {
             <Button variant="danger" size="sm" onClick={() => stopSharing()}>
               Stop Active Location Sharing
             </Button>
+          )}
+          {currentRole === 'student' && (
+            <div className="pt-4 mt-2 border-t border-slate-200 dark:border-navy-800 space-y-3">
+              <h4 className="font-bold text-rose-700 dark:text-rose-300">Delete my account and data</h4>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                This removes your profile, sign-in account, location history, alerts and event sign-ups. It cannot be undone.
+                Attendance records and session reports kept by your college are not removed; ask your college about those.
+              </p>
+              {!showDelete ? (
+                <Button variant="danger" size="sm" onClick={() => setShowDelete(true)}>
+                  Delete my account and data
+                </Button>
+              ) : (
+                <form onSubmit={handleDeleteAccount} className="space-y-2.5">
+                  <label className="block font-bold text-navy-900 dark:text-slate-200" htmlFor="delete-password">
+                    Enter your password to confirm
+                  </label>
+                  <input
+                    id="delete-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl px-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                  />
+                  {deleteError && <p className="text-rose-600 dark:text-rose-300 font-semibold">{deleteError}</p>}
+                  <div className="flex gap-2">
+                    <Button type="submit" variant="danger" size="sm" disabled={deleting}>
+                      {deleting ? 'Deleting...' : 'Yes, delete everything'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={deleting}
+                      onClick={() => { setShowDelete(false); setDeletePassword(''); setDeleteError(''); }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
         </div>
       </div>
