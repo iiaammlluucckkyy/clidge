@@ -84,16 +84,20 @@ export const PrivacyPage = () => (
 
       <Section title="How long we keep it">
         <p>
-          Your live location is replaced with each update and removed when you ask. Location history, alerts and your
-          profile are kept until you or your college ask us to delete them. Automatic deletion after a fixed period is
-          not switched on yet.
+          Your live location is replaced with each update. Location history, alerts and your profile are kept until you
+          delete your account or your college asks us to delete them. Automatic deletion after a fixed period is not
+          switched on yet. Attendance records and session reports are your college&apos;s records and stay with the college.
         </p>
       </Section>
 
       <Section title="Your choices and rights">
         <ul className="list-disc pl-5 space-y-1">
           <li>You can tap Stop sharing at any time. Nothing is shared until you tap Start sharing.</li>
-          <li>You can ask to see, correct or delete your data, or withdraw your consent.</li>
+          <li>
+            You can delete your account, location history, alerts and event sign-ups yourself: open your Profile and
+            choose <strong>Delete my account and data</strong>.
+          </li>
+          <li>You can also ask us to show or correct your data, or to withdraw your consent.</li>
           <li>We will act on a request within 90 days, and sooner where we can.</li>
           <li>You can complain to us first. If you are not satisfied, you can complain to the Data Protection Board of India.</li>
         </ul>

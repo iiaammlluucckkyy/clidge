@@ -6,6 +6,7 @@ import {
   registerStudent as apiRegisterStudent,
   loginUser as apiLoginUser,
   logoutUser as apiLogoutUser,
+  deleteMyAccount as apiDeleteMyAccount,
   getPersistedSession,
   provisionTeacherAccount as apiProvisionTeacher,
   requestPasswordReset as apiRequestPasswordReset,
@@ -141,6 +142,12 @@ export const AuthProvider = ({ children }) => {
     setCurrentUser(null);
   };
 
+  const deleteAccount = async (password) => {
+    setAuthError(null);
+    await apiDeleteMyAccount({ password });
+    setCurrentUser(null);
+  };
+
   const updateCollegeTimezone = async (timezone) => {
     if (!currentUser?.collegeCode) return;
     const tz = await apiUpdateCollegeTimezone(currentUser.collegeCode, timezone, currentUser);
@@ -180,6 +187,7 @@ export const AuthProvider = ({ children }) => {
         registerStudent,
         login,
         logout,
+        deleteAccount,
         updateCollegeTimezone,
         provisionTeacher,
         requestPasswordReset,
