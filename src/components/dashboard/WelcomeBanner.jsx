@@ -13,7 +13,7 @@ export const WelcomeBanner = ({
 
   const handleCopyCollegeCode = () => {
     if (!user?.collegeCode) return;
-    navigator.clipboard?.writeText(user.collegeCode);
+    navigator.clipboard?.writeText(user.collegeCode)?.catch(() => {});
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };

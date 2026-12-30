@@ -47,7 +47,7 @@ export const ProfilePage = () => {
 
   const handleCopyCode = () => {
     if (!currentUser?.collegeCode) return;
-    navigator.clipboard?.writeText(currentUser.collegeCode);
+    navigator.clipboard?.writeText(currentUser.collegeCode)?.catch(() => {});
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
