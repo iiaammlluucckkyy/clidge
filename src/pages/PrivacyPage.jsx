@@ -84,9 +84,10 @@ export const PrivacyPage = () => (
 
       <Section title="How long we keep it">
         <p>
-          Your live location is replaced with each update. Location history, alerts and your profile are kept until you
-          delete your account or your college asks us to delete them. Automatic deletion after a fixed period is not
-          switched on yet. Attendance records and session reports are your college&apos;s records and stay with the college.
+          Your live location is replaced with each update. Location history, last known locations and alerts of a session
+          are deleted automatically 90 days after the session was created. You can also delete your account and data
+          yourself at any time, or ask your college to have it removed. Your profile is kept until you delete your account.
+          Attendance records and session reports are your college&apos;s records and stay with the college.
         </p>
       </Section>
 
