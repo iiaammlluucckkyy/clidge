@@ -56,6 +56,7 @@ Never put these values in this file, in Git or in chat.
 |---|---|---|---|
 | `FACULTY_ACCESS_KEY` | Vercel environment variables | Create a new one (command below) | [ ] |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Vercel, and backend host | Firebase Console → Project settings → Service accounts | [ ] |
+| `CRON_SECRET` | Vercel | Make up a long random string (32+ characters). Never share it or commit it. Used by the daily cleanup job `/api/cleanup-history`, which deletes location data of sessions older than 90 days (change with optional `HISTORY_RETENTION_DAYS`, minimum 7). | [ ] |
 | `SECRET_KEY` | Backend host | Create a new one (command below) | [ ] |
 | `VITE_MAPBOX_TOKEN` / `VITE_MAPTILER_KEY` (optional) | Vercel | Provider dashboard. Visible in the browser, so restrict by domain | [ ] |
 | `VITE_RECAPTCHA_SITE_KEY` (optional, public) | Vercel | reCAPTCHA v3 admin console | [ ] |

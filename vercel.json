@@ -8,6 +8,12 @@
       "destination": "/index.html"
     }
   ],
+  "crons": [
+    {
+      "path": "/api/cleanup-history",
+      "schedule": "30 21 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
