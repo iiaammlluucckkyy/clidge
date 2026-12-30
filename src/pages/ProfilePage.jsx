@@ -35,7 +35,10 @@ export const ProfilePage = () => {
     try {
       if (isSharing) await stopSharing();
       await deleteAccount(deletePassword);
-      navigate('/');
+      navigate('/login', {
+        replace: true,
+        state: { notice: 'Your account and all your data have been deleted. You can create a new account any time.' },
+      });
     } catch (err) {
       setDeleteError(err.message || 'Could not delete the account. Please try again.');
       setDeleting(false);
