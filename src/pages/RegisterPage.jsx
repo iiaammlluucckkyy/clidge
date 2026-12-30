@@ -101,7 +101,7 @@ export const RegisterPage = () => {
       setErrorMessage('Faculty Access Key is required. Ask your app administrator for the key.');
       return;
     }
-    if (role === 'student' && !formData.collegeCode.trim()) {
+    if (role === 'student' && formData.collegeCode.trim().length !== 6) {
       setErrorMessage('Please enter the 6-character College Code given by your faculty.');
       return;
     }
@@ -169,7 +169,7 @@ export const RegisterPage = () => {
             type="button"
             onClick={toggleTheme}
             aria-label="Toggle dark mode"
-            className="p-2 rounded-xl text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-navy-800"
+            className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-navy-800"
           >
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -248,39 +248,43 @@ export const RegisterPage = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <form
+            onSubmit={handleSubmit}
+            onInput={() => errorMessage && setErrorMessage('')}
+            className="space-y-4 text-xs"
+          >
             {/* Name & Email */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                <label htmlFor="reg-field-1" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                   Full Name *
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
+                  <input id="reg-field-1"
                     type="text"
                     required
                     placeholder="Your full name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                <label htmlFor="reg-field-2" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                   Email Address *
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
+                  <input id="reg-field-2"
                     type="email"
                     required
                     placeholder="you@gmail.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -290,18 +294,18 @@ export const RegisterPage = () => {
             {role === 'teacher' ? (
               <div className="space-y-3.5 p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/80">
                 <div>
-                  <label className="block font-bold text-navy-900 dark:text-emerald-200 uppercase mb-1 text-[11px]">
+                  <label htmlFor="reg-field-3" className="block font-bold text-navy-900 dark:text-emerald-200 uppercase mb-1 text-[11px]">
                     College / Institution Name *
                   </label>
                   <div className="relative">
                     <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
+                    <input id="reg-field-3"
                       type="text"
                       required
                       placeholder="e.g. Muthayammal Engineering College"
                       value={formData.collegeName}
                       onChange={(e) => setFormData({ ...formData, collegeName: e.target.value })}
-                      className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                      className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                     />
                   </div>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
@@ -311,32 +315,32 @@ export const RegisterPage = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-amber-900 dark:text-amber-300 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-4" className="block font-bold text-amber-900 dark:text-amber-300 uppercase mb-1 text-[11px]">
                       Faculty Access Key *
                     </label>
                     <div className="relative">
                       <KeyRound className="w-4 h-4 text-amber-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input id="reg-field-4"
                         type="password"
                         required
                         placeholder="Verified server-side"
                         value={formData.facultyAccessKey}
                         onChange={(e) => setFormData({ ...formData, facultyAccessKey: e.target.value })}
-                        className="w-full bg-white dark:bg-navy-950 border border-amber-300 dark:border-amber-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono"
+                        className="w-full bg-white dark:bg-navy-950 border border-amber-300 dark:border-amber-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white font-mono"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-navy-900 dark:text-emerald-200 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-5" className="block font-bold text-navy-900 dark:text-emerald-200 uppercase mb-1 text-[11px]">
                       Campus Timezone
                     </label>
                     <div className="relative">
                       <Globe className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <select
+                      <select id="reg-field-5"
                         value={formData.timezone}
                         onChange={(e) => setFormData({ ...formData, timezone: e.target.value })}
-                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                       >
                         {timezoneChoices.map(tz => (
                           <option key={tz} value={tz}>{tz}</option>
@@ -350,35 +354,35 @@ export const RegisterPage = () => {
               <div className="space-y-3.5 p-3.5 rounded-2xl bg-cyan-50/50 dark:bg-cyan-950/30 border border-cyan-200/80 dark:border-cyan-800/80">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block font-bold text-navy-900 dark:text-cyan-200 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-6" className="block font-bold text-navy-900 dark:text-cyan-200 uppercase mb-1 text-[11px]">
                       6-Character College Code *
                     </label>
                     <div className="relative">
                       <Building2 className="w-4 h-4 text-cyan-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input id="reg-field-6"
                         type="text"
                         required
                         maxLength={6}
                         placeholder="e.g. X7K9P2"
                         value={formData.collegeCode}
                         onChange={(e) => setFormData({ ...formData, collegeCode: e.target.value.toUpperCase() })}
-                        className="w-full bg-white dark:bg-navy-950 border border-cyan-300 dark:border-cyan-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase tracking-wider"
+                        className="w-full bg-white dark:bg-navy-950 border border-cyan-300 dark:border-cyan-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white font-mono uppercase tracking-wider"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-7" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                       Roll / Reg Number
                     </label>
                     <div className="relative">
                       <Hash className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input id="reg-field-7"
                         type="text"
                         placeholder="e.g. 26CS100"
                         value={formData.registrationNumber}
                         onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value })}
-                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white font-mono uppercase"
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white font-mono uppercase"
                       />
                     </div>
                   </div>
@@ -386,18 +390,18 @@ export const RegisterPage = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-8" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                       Department
                     </label>
                     <div className="relative">
                       <BookOpen className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input id="reg-field-8"
                         type="text"
                         list="clidge-dept-list"
                         placeholder="e.g. CSE / ECE / IT"
                         value={formData.department}
                         onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                       />
                       <datalist id="clidge-dept-list">
                         <option value="CSE" />
@@ -412,18 +416,18 @@ export const RegisterPage = () => {
                   </div>
 
                   <div>
-                    <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                    <label htmlFor="reg-field-9" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                       Year of Study
                     </label>
                     <div className="relative">
                       <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input id="reg-field-9"
                         type="text"
                         list="clidge-year-list"
                         placeholder="e.g. III Year"
                         value={formData.year}
                         onChange={(e) => setFormData({ ...formData, year: e.target.value })}
-                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                        className="w-full bg-white dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                       />
                       <datalist id="clidge-year-list">
                         <option value="I Year" />
@@ -441,25 +445,25 @@ export const RegisterPage = () => {
             {/* Password */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                <label htmlFor="reg-field-10" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                   Password * (Min 6 chars)
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
+                  <input id="reg-field-10"
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
                     placeholder="Create password"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-9 py-2.5 text-xs text-navy-900 dark:text-white"
+                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-9 py-3 text-xs text-navy-900 dark:text-white"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-slate-400"
                   >
                     {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -467,19 +471,19 @@ export const RegisterPage = () => {
               </div>
 
               <div>
-                <label className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
+                <label htmlFor="reg-field-11" className="block font-bold text-navy-900 dark:text-slate-200 uppercase mb-1 text-[11px]">
                   Confirm Password *
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
+                  <input id="reg-field-11"
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
                     placeholder="Re-enter password"
                     value={formData.confirmPassword}
                     onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-navy-900 dark:text-white"
+                    className="w-full bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 rounded-xl pl-9 pr-3 py-3 text-xs text-navy-900 dark:text-white"
                   />
                 </div>
               </div>
