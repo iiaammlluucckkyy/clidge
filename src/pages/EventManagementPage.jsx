@@ -181,7 +181,7 @@ export const EventManagementPage = () => {
         </div>
 
         {/* Status Filter Pills */}
-        <div className="w-full md:w-auto flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+        <div className="w-full md:w-auto flex flex-wrap items-center gap-1.5">
           {['All', 'Ongoing', 'Upcoming', 'Completed', 'Cancelled'].map((status) => (
             <button
               key={status}
