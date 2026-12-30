@@ -218,7 +218,11 @@ export const StudentLiveLocationMap = () => {
     startSharing(code);
   };
 
-  const activePoint = coordinates || previewCoordinates;
+  // A laptop has no GPS chip: its browser location is a rough guess (Wi-Fi / internet address) and
+  // can be kilometres off. Don't centre the map on such a guess.
+  const approxPreview =
+    !coordinates && previewCoordinates && (previewCoordinates.accuracy ?? 0) > TRACKING.APPROX_LOCATION_METERS;
+  const activePoint = coordinates || (approxPreview ? null : previewCoordinates);
   const mapCenter = activePoint
     ? [activePoint.lat, activePoint.lng]
     : collegeZones.length > 0
@@ -344,6 +348,13 @@ export const StudentLiveLocationMap = () => {
           <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <span>{gpsError}</span>
+          </div>
+        )}
+
+        {approxPreview && !isSharing && (
+          <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs">
+            This device only gives an approximate location (about {previewCoordinates.accuracy} m off), so it may show the
+            wrong place. Computers and laptops have no GPS chip. <strong>Use your phone, outdoors, with Location turned on.</strong>
           </div>
         )}
 

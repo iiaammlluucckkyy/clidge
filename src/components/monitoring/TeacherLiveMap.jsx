@@ -197,6 +197,7 @@ export const TeacherLiveMap = () => {
   const [alerts, setAlerts] = useState([]);
   const [toastAlert, setToastAlert] = useState(null);
   const [showDemoStudents, setShowDemoStudents] = useState(false);
+  const [gpsNote, setGpsNote] = useState('');
 
   // Filters & Selection
   const [selectedStudentId, setSelectedStudentId] = useState(null);
@@ -653,16 +654,22 @@ export const TeacherLiveMap = () => {
     await Promise.all(unread.map(a => acknowledgeAlert(currentSession.sessionCode, a.id)));
   };
 
-  const defaultCenter = previewCoordinates
-    ? [previewCoordinates.lat, previewCoordinates.lng]
+  // A laptop has no GPS chip, so its browser location is often kilometres off. Only trust it for
+  // centring the map when it is accurate; otherwise open on the campus zones or the students.
+  const trustedPreview =
+    previewCoordinates && (previewCoordinates.accuracy ?? 0) <= TRACKING.APPROX_LOCATION_METERS
+      ? previewCoordinates
+      : null;
+  const defaultCenter = processedReal.length > 0
+    ? [Number(processedReal[0].latitude), Number(processedReal[0].longitude)]
     : collegeZones.length > 0
     ? [Number(collegeZones[0].latitude), Number(collegeZones[0].longitude)]
-    : processedReal.length > 0
-    ? [Number(processedReal[0].latitude), Number(processedReal[0].longitude)]
+    : trustedPreview
+    ? [trustedPreview.lat, trustedPreview.lng]
     : WORLD_CENTER;
 
   const defaultZoom =
-    previewCoordinates || collegeZones.length > 0 || processedReal.length > 0 ? 17 : 2;
+    trustedPreview || collegeZones.length > 0 || processedReal.length > 0 ? 17 : 2;
 
   const handleCopyCode = () => {
     if (!currentSession?.sessionCode) return;
@@ -869,13 +876,23 @@ export const TeacherLiveMap = () => {
               type="button"
               onClick={() =>
                 centerOnMyGps()
-                  .then(c => setFlyTarget({ lat: c.lat, lng: c.lng, zoom: 17 }))
+                  .then(c => {
+                    setGpsNote(
+                      c.accuracy > TRACKING.APPROX_LOCATION_METERS
+                        ? `This device only gives an approximate location (about ${c.accuracy} m off). Laptops have no GPS, so the map may point to the wrong place. Use a phone for accurate GPS.`
+                        : ''
+                    );
+                    setFlyTarget({ lat: c.lat, lng: c.lng, zoom: 17 });
+                  })
                   .catch(() => {})
               }
               className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-navy-800 hover:bg-cyan-50 text-xs font-bold text-navy-900 dark:text-white flex items-center gap-1"
             >
               <Crosshair className="w-3.5 h-3.5 text-cyan-600" /> Center GPS
             </button>
+            {gpsNote && (
+              <span className="basis-full text-[11px] font-semibold text-amber-700 dark:text-amber-300">{gpsNote}</span>
+            )}
 
             {pathOverlay && (
               <button
