@@ -673,14 +673,14 @@ export const TeacherLiveMap = () => {
 
   const handleCopyCode = () => {
     if (!currentSession?.sessionCode) return;
-    navigator.clipboard?.writeText(currentSession.sessionCode);
+    navigator.clipboard?.writeText(currentSession.sessionCode)?.catch(() => {});
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleCopyLink = () => {
     if (!sessionJoinUrl) return;
-    navigator.clipboard?.writeText(sessionJoinUrl);
+    navigator.clipboard?.writeText(sessionJoinUrl)?.catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
