@@ -125,12 +125,16 @@ export const FacultyZonesManager = () => {
     }
   }, [zoneCategory]);
 
-  const initialCenter = previewCoordinates
-    ? [previewCoordinates.lat, previewCoordinates.lng]
+  const trustedPreview =
+    previewCoordinates && (previewCoordinates.accuracy ?? 0) <= TRACKING.APPROX_LOCATION_METERS
+      ? previewCoordinates
+      : null;
+  const initialCenter = trustedPreview
+    ? [trustedPreview.lat, trustedPreview.lng]
     : collegeZones.length > 0
     ? [Number(collegeZones[0].latitude), Number(collegeZones[0].longitude)]
     : WORLD_CENTER;
-  const initialZoom = previewCoordinates || collegeZones.length > 0 ? 17 : 2;
+  const initialZoom = trustedPreview || collegeZones.length > 0 ? 17 : 2;
 
   const handleMapTap = (lat, lng) => {
     if (zoneType === 'polygon') {
@@ -144,6 +148,12 @@ export const FacultyZonesManager = () => {
     setErrorMsg('');
     try {
       const coords = await centerOnMyGps();
+      if ((coords.accuracy ?? 0) > TRACKING.APPROX_LOCATION_METERS) {
+        setErrorMsg(
+          `This device only gives an approximate location (about ${coords.accuracy} m off), so it was not used. Laptops have no GPS. Tap the exact spot on the map, or use a phone outdoors.`
+        );
+        return;
+      }
       if (zoneType === 'polygon') {
         setPolygonPoints(prev => [...prev, { lat: coords.lat, lng: coords.lng }]);
       } else {

@@ -8,6 +8,7 @@ export const TRACKING = {
   MAX_ACCURACY_METERS: 150,            // Hard reject threshold ("Waiting for a better fix")
   ACCURACY_OPTIONS: [30, 50, 100, 150], // Faculty-selectable max accuracy for zone decisions (m)
   DEFAULT_SESSION_ACCURACY: 50,        // Default zone-decision accuracy cap (m)
+  APPROX_LOCATION_METERS: 300,         // Above this a browser location is only a rough guess (e.g. laptop Wi-Fi/IP)
   POOR_ACCURACY_HINT_METERS: 30,       // Show student outdoor/Wi-Fi tip if accuracy > this
   MAX_SPEED_KMH: 50,                   // Reject fixes implying faster than this on foot
   MIN_JUMP_CHECK_METERS: 15,           // Ignore micro jitter below this when checking speed
